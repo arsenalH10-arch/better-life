@@ -1,0 +1,34 @@
+{
+  "name": "LifeHub - パーソナル管理",
+  "short_name": "LifeHub",
+  "description": "習慣、目標、ToDo、健康・筋トレ、家計簿、日記、パーソナリティを統合したオールインワン管理アプリ",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0b1329",
+  "theme_color": "#0b1329",
+  "shortcuts": [
+    {
+      "name": "朝の健康記録",
+      "short_name": "朝の記録",
+      "url": "./index.html?quick=morning"
+    },
+    {
+      "name": "夜の栄養記録",
+      "short_name": "夜の記録",
+      "url": "./index.html?quick=night"
+    },
+    {
+      "name": "筋トレ種目を追加",
+      "short_name": "筋トレ追加",
+      "url": "./index.html?quick=workout"
+    }
+  ],
+  "icons": [
+    {
+      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='25' fill='%233b82f6'/><path d='M30 50 L45 65 L70 35' stroke='white' stroke-width='10' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
