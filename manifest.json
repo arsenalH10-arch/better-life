@@ -21,6 +21,11 @@
       "name": "筋トレ種目を追加",
       "short_name": "筋トレ追加",
       "url": "./index.html?quick=workout"
+    },
+    {
+      "name": "収支を記録",
+      "short_name": "家計簿",
+      "url": "./index.html?quick=finance"
     }
   ],
   "icons": [

@@ -410,6 +410,14 @@
         tasks: [],
         healthLogs: {},
         finance: [],
+        financeConfig: {
+          monthlyBudget: 0,
+          categoryBudgets: {},
+          expenseCategories: ['食費', '外食・カフェ', '日用品', '住居・家賃', '水道・光熱費', '通信費', '交通費', '健康・サプリ', '交際費', '趣味・娯楽', '衣服・美容', '自己投資', 'サブスク', 'その他'],
+          incomeCategories: ['給与', '賞与', '副業', '投資・配当', '臨時収入', 'その他'],
+          paymentMethods: ['クレジットカード', 'QR・電子マネー', '現金', '口座振替', 'その他'],
+          recurringItems: [] // { id, type, amount, category, paymentMethod, dayOfMonth, memo, enabled }
+        },
         diary: [],
         personality: {
           mbti: '',
@@ -475,6 +483,37 @@
       }
       return arr;
     }
+    function getCurrentMonthStr() {
+      return getTodayStr().slice(0, 7);
+    }
+    function shiftMonthStr(ym, delta) {
+      const [y, m] = (ym || getCurrentMonthStr()).split('-').map(Number);
+      const d = new Date(y, m - 1 + delta, 1);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    }
+    function formatMonthLabel(ym) {
+      const [y, m] = (ym || getCurrentMonthStr()).split('-').map(Number);
+      return `${y}年${m}月`;
+    }
+    function getDaysInMonth(ym) {
+      const [y, m] = (ym || getCurrentMonthStr()).split('-').map(Number);
+      return new Date(y, m, 0).getDate();
+    }
+
+    function ensureFinanceSchema() {
+      const def = getEmptyData().financeConfig;
+      if (!Array.isArray(appData.finance)) appData.finance = [];
+      if (!appData.financeConfig || typeof appData.financeConfig !== 'object') {
+        appData.financeConfig = JSON.parse(JSON.stringify(def));
+      }
+      const fc = appData.financeConfig;
+      fc.monthlyBudget = Number(fc.monthlyBudget) || 0;
+      if (!fc.categoryBudgets || typeof fc.categoryBudgets !== 'object') fc.categoryBudgets = {};
+      if (!Array.isArray(fc.expenseCategories) || fc.expenseCategories.length === 0) fc.expenseCategories = [...def.expenseCategories];
+      if (!Array.isArray(fc.incomeCategories) || fc.incomeCategories.length === 0) fc.incomeCategories = [...def.incomeCategories];
+      if (!Array.isArray(fc.paymentMethods) || fc.paymentMethods.length === 0) fc.paymentMethods = [...def.paymentMethods];
+      if (!Array.isArray(fc.recurringItems)) fc.recurringItems = [];
+    }
 
     // --- ストレージ管理 ---
     function loadAppData() {
@@ -494,6 +533,7 @@
         appData = getEmptyData();
         saveAppData();
       }
+      ensureFinanceSchema();
 
       // 人生目標28個の初回自動登録チェック（既に保存済みのブラウザでも反映）
       if (!localStorage.getItem('lifehub_life_goals_seeded_v1')) {
@@ -646,6 +686,7 @@
 
         if (remoteTs > localTs) {
           appData = { ...getEmptyData(), ...remoteData };
+          ensureFinanceSchema();
           localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
           updateGlobalBadges();
           renderCurrentView();
@@ -826,6 +867,9 @@
                 </button>
                 <button onclick="openHealthModal()" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white shadow-md shadow-blue-600/30 transition-all flex items-center gap-1.5">
                   <i class="fa-solid fa-plus"></i> 健康記録
+                </button>
+                <button onclick="openFinanceModal()" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-xs font-bold text-slate-950 shadow-md shadow-amber-500/20 transition-all flex items-center gap-1.5">
+                  <i class="fa-solid fa-coins"></i> 家計記録
                 </button>
               </div>
             </div>
@@ -2147,48 +2191,530 @@
       `;
     }
 
+    let financeViewState = {
+      month: '',
+      showAll: false,
+      typeFilter: 'all',
+      categoryFilter: 'ALL',
+      paymentFilter: 'ALL',
+      search: '',
+      rightChartTab: 'trend'
+    };
+    let financeCharts = { category: null, trend: null };
+
+    const FINANCE_PALETTE = [
+      '#f59e0b', '#3b82f6', '#10b981', '#f43f5e', '#8b5cf6',
+      '#06b6d4', '#ec4899', '#84cc16', '#fb923c', '#6366f1',
+      '#14b8a6', '#eab308', '#a855f7', '#64748b'
+    ];
+    function getFinanceCategoryColor(cat) {
+      ensureFinanceSchema();
+      const allCats = [...new Set([...appData.financeConfig.expenseCategories, ...appData.financeConfig.incomeCategories])];
+      const idx = allCats.indexOf(cat);
+      if (idx >= 0) return FINANCE_PALETTE[idx % FINANCE_PALETTE.length];
+      let hash = 0;
+      for (let i = 0; i < (cat || '').length; i++) hash = (hash * 31 + cat.charCodeAt(i)) >>> 0;
+      return FINANCE_PALETTE[hash % FINANCE_PALETTE.length];
+    }
+
+    function getFinancePeriodItems(monthOverride) {
+      ensureFinanceSchema();
+      if (financeViewState.showAll && !monthOverride) return [...appData.finance];
+      const m = monthOverride || financeViewState.month || getCurrentMonthStr();
+      return appData.finance.filter(f => (f.date || '').startsWith(m));
+    }
+
+    function getFilteredFinanceItems(periodItems) {
+      const q = (financeViewState.search || '').trim().toLowerCase();
+      return periodItems
+        .filter(f => {
+          if (financeViewState.typeFilter !== 'all' && f.type !== financeViewState.typeFilter) return false;
+          if (financeViewState.categoryFilter !== 'ALL' && f.category !== financeViewState.categoryFilter) return false;
+          if (financeViewState.paymentFilter !== 'ALL' && (f.paymentMethod || '未指定') !== financeViewState.paymentFilter) return false;
+          if (q) {
+            const hay = `${f.memo || ''} ${f.category || ''} ${f.paymentMethod || ''} ${f.amount || ''}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        })
+        .sort((a, b) => {
+          const dc = (b.date || '').localeCompare(a.date || '');
+          if (dc !== 0) return dc;
+          return (b.id || '').localeCompare(a.id || '');
+        });
+    }
+
+    function setFinanceMonth(ym) {
+      financeViewState.month = ym;
+      financeViewState.showAll = false;
+      renderCurrentView();
+    }
+    function toggleFinanceShowAll(showAll) {
+      financeViewState.showAll = !!showAll;
+      renderCurrentView();
+    }
+    function setFinanceTypeFilter(t) {
+      financeViewState.typeFilter = t;
+      renderCurrentView();
+    }
+    function setFinanceCategoryFilter(cat) {
+      financeViewState.categoryFilter = (financeViewState.categoryFilter === cat && cat !== 'ALL') ? 'ALL' : cat;
+      renderCurrentView();
+    }
+    function setFinancePaymentFilter(pm) {
+      financeViewState.paymentFilter = pm;
+      renderCurrentView();
+    }
+    function setFinanceRightChartTab(tab) {
+      financeViewState.rightChartTab = tab;
+      renderCurrentView();
+    }
+    function resetFinanceFilters() {
+      financeViewState.typeFilter = 'all';
+      financeViewState.categoryFilter = 'ALL';
+      financeViewState.paymentFilter = 'ALL';
+      financeViewState.search = '';
+      renderCurrentView();
+    }
+    function setFinanceSearch(val) {
+      financeViewState.search = val;
+      const periodItems = getFinancePeriodItems();
+      const filtered = getFilteredFinanceItems(periodItems);
+      const sumEl = document.getElementById('finance-tx-summary');
+      const listEl = document.getElementById('finance-tx-list');
+      if (sumEl) sumEl.innerHTML = renderFinanceTxSummaryHtml(filtered);
+      if (listEl) listEl.innerHTML = renderFinanceTransactionListHtml(filtered);
+    }
+
+    function renderFinanceTxSummaryHtml(items) {
+      const exp = items.filter(f => f.type === 'expense').reduce((s, f) => s + (Number(f.amount) || 0), 0);
+      const inc = items.filter(f => f.type === 'income').reduce((s, f) => s + (Number(f.amount) || 0), 0);
+      return `<span>表示件数: <b class="text-white">${items.length}件</b></span> · <span class="text-emerald-400">収入 +¥${inc.toLocaleString()}</span> · <span class="text-rose-400">支出 -¥${exp.toLocaleString()}</span>`;
+    }
+
+    function renderFinanceTransactionListHtml(items) {
+      if (items.length === 0) {
+        return `<div class="text-center py-8 text-xs text-slate-400"><i class="fa-solid fa-receipt text-2xl text-slate-600 mb-2 block"></i>条件に一致する取引記録はありません</div>`;
+      }
+      const groups = [];
+      const groupMap = {};
+      items.forEach(f => {
+        const d = f.date || '日付未設定';
+        if (!groupMap[d]) {
+          groupMap[d] = { date: d, items: [], expense: 0, income: 0 };
+          groups.push(groupMap[d]);
+        }
+        groupMap[d].items.push(f);
+        if (f.type === 'income') groupMap[d].income += Number(f.amount) || 0;
+        else groupMap[d].expense += Number(f.amount) || 0;
+      });
+      const today = getTodayStr();
+      const yesterday = getOffsetDateStr(-1);
+
+      return `<div class="space-y-4">
+        ${groups.map(g => {
+          const dLabel = /^\d{4}-\d{2}-\d{2}$/.test(g.date) ? formatDisplayDate(g.date) : escapeHtml(g.date);
+          const tag = g.date === today ? '<span class="ml-1.5 px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300 text-[10px]">今日</span>'
+                    : g.date === yesterday ? '<span class="ml-1.5 px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px]">昨日</span>'
+                    : '';
+          return `
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between px-1 text-[11px] text-slate-400">
+                <span class="font-bold text-slate-300">${dLabel}${tag}</span>
+                <div class="flex items-center gap-3">
+                  ${g.income > 0 ? `<span class="text-emerald-400">+¥${g.income.toLocaleString()}</span>` : ''}
+                  ${g.expense > 0 ? `<span class="text-rose-400">-¥${g.expense.toLocaleString()}</span>` : ''}
+                </div>
+              </div>
+              <div class="space-y-1.5">
+                ${g.items.map(f => {
+                  const color = getFinanceCategoryColor(f.category);
+                  return `
+                    <div class="flex items-center justify-between gap-3 p-3 rounded-xl bg-hub-sidebar border border-hub-border hover:border-slate-600 transition-colors">
+                      <div class="flex items-center gap-3 min-w-0">
+                        <div class="w-8 h-8 rounded-lg flex items-center justify-center text-xs shrink-0 ${f.type === 'income' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'}">
+                          <i class="fa-solid ${f.type === 'income' ? 'fa-arrow-down' : 'fa-arrow-up'}"></i>
+                        </div>
+                        <div class="min-w-0">
+                          <div class="flex flex-wrap items-center gap-1.5">
+                            <h4 class="font-bold text-white text-xs sm:text-sm truncate">${escapeHtml(f.memo || f.category)}</h4>
+                            ${f.isFixed ? '<span class="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-[10px] font-semibold">固定</span>' : ''}
+                          </div>
+                          <div class="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] text-slate-400">
+                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900/80 border border-hub-border text-slate-200">
+                              <span class="w-2 h-2 rounded-full" style="background:${color}"></span>${escapeHtml(f.category)}
+                            </span>
+                            ${f.paymentMethod ? `<span class="px-1.5 py-0.5 rounded bg-slate-900/60 text-slate-400">${escapeHtml(f.paymentMethod)}</span>` : ''}
+                          </div>
+                        </div>
+                      </div>
+                      <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+                        <span class="font-extrabold text-sm ${f.type === 'income' ? 'text-emerald-400' : 'text-slate-100'}">${f.type === 'income' ? '+' : '-'}¥${(Number(f.amount) || 0).toLocaleString()}</span>
+                        <div class="flex items-center gap-1">
+                          <button type="button" data-id="${escapeHtml(f.id)}" onclick="duplicateFinance(this.dataset.id)" title="複製して入力" class="p-1.5 rounded-lg text-slate-400 hover:text-cyan-300 hover:bg-slate-800"><i class="fa-regular fa-copy text-xs"></i></button>
+                          <button type="button" data-id="${escapeHtml(f.id)}" onclick="openFinanceModal(this.dataset.id)" title="編集" class="p-1.5 rounded-lg text-slate-400 hover:text-blue-300 hover:bg-slate-800"><i class="fa-solid fa-pen text-xs"></i></button>
+                          <button type="button" data-id="${escapeHtml(f.id)}" onclick="deleteFinance(this.dataset.id)" title="削除" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-slate-800"><i class="fa-solid fa-trash-can text-xs"></i></button>
+                        </div>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>`;
+    }
+
     function renderFinanceView(container) {
-      const totalExpense = appData.finance.filter(f => f.type === 'expense').reduce((s, f) => s + (f.amount || 0), 0);
-      const totalIncome = appData.finance.filter(f => f.type === 'income').reduce((s, f) => s + (f.amount || 0), 0);
+      ensureFinanceSchema();
+      const currentMonth = getCurrentMonthStr();
+      if (!financeViewState.month) financeViewState.month = currentMonth;
+      const activeMonth = financeViewState.month;
+      const isShowAll = financeViewState.showAll;
+
+      const periodItems = getFinancePeriodItems();
+      const totalExpense = periodItems.filter(f => f.type === 'expense').reduce((s, f) => s + (Number(f.amount) || 0), 0);
+      const totalIncome = periodItems.filter(f => f.type === 'income').reduce((s, f) => s + (Number(f.amount) || 0), 0);
+      const netBalance = totalIncome - totalExpense;
+      const savingsRate = totalIncome > 0 ? Math.round((netBalance / totalIncome) * 1000) / 10 : null;
+
+      // 前月比計算
+      const prevMonth = shiftMonthStr(activeMonth, -1);
+      const prevItems = isShowAll ? [] : getFinancePeriodItems(prevMonth);
+      const prevExpense = prevItems.filter(f => f.type === 'expense').reduce((s, f) => s + (Number(f.amount) || 0), 0);
+      const prevIncome = prevItems.filter(f => f.type === 'income').reduce((s, f) => s + (Number(f.amount) || 0), 0);
+
+      const formatDiffHtml = (curr, prev, inverseColor = false) => {
+        if (isShowAll) return `<span class="text-slate-400">全期間累計</span>`;
+        const diff = curr - prev;
+        if (prev === 0 && curr === 0) return `<span class="text-slate-500">前月同額</span>`;
+        const sign = diff > 0 ? '+' : '';
+        const good = inverseColor ? diff <= 0 : diff >= 0;
+        const cls = diff === 0 ? 'text-slate-400' : good ? 'text-emerald-400' : 'text-rose-400';
+        return `<span class="${cls}">前月比 ${sign}¥${diff.toLocaleString()}</span>`;
+      };
+
+      // 日平均支出 & 予算計算
+      const today = getTodayStr();
+      const daysInActive = getDaysInMonth(activeMonth);
+      const elapsedDays = isShowAll ? 0 : (activeMonth === currentMonth ? Math.max(1, Number(today.slice(8, 10))) : (activeMonth < currentMonth ? daysInActive : 1));
+      const dailyAvgExpense = !isShowAll ? Math.round(totalExpense / elapsedDays) : 0;
+
+      const monthlyBudget = appData.financeConfig.monthlyBudget || 0;
+      const budgetRemaining = monthlyBudget - totalExpense;
+      const budgetPct = monthlyBudget > 0 ? Math.round((totalExpense / monthlyBudget) * 100) : 0;
+      const budgetBarWidth = Math.min(100, Math.max(0, budgetPct));
+      const budgetBarColor = budgetPct > 100 ? 'bg-rose-500' : budgetPct >= 80 ? 'bg-amber-400' : 'bg-emerald-400';
+      const remainingDays = activeMonth === currentMonth ? Math.max(1, daysInActive - Number(today.slice(8, 10)) + 1) : 0;
+      const dailyBudgetLeft = (monthlyBudget > 0 && activeMonth === currentMonth) ? Math.floor(budgetRemaining / remainingDays) : null;
+
+      // 固定費未計上チェック
+      const unappliedRecurring = isShowAll ? [] : (appData.financeConfig.recurringItems || []).filter(r => {
+        if (r.enabled === false) return false;
+        return !periodItems.some(f => f.recurringId === r.id);
+      });
+      const unappliedExp = unappliedRecurring.filter(r => r.type === 'expense').reduce((s, r) => s + (Number(r.amount) || 0), 0);
+      const unappliedInc = unappliedRecurring.filter(r => r.type === 'income').reduce((s, r) => s + (Number(r.amount) || 0), 0);
+
+      // カテゴリー別支出集計
+      const catTotalsMap = {};
+      periodItems.filter(f => f.type === 'expense').forEach(f => {
+        const c = f.category || 'その他';
+        catTotalsMap[c] = (catTotalsMap[c] || 0) + (Number(f.amount) || 0);
+      });
+      const catBreakdown = Object.entries(catTotalsMap).sort((a, b) => b[1] - a[1]);
+
+      // 支払い方法別支出集計
+      const pmTotalsMap = {};
+      periodItems.filter(f => f.type === 'expense').forEach(f => {
+        const pm = f.paymentMethod || '未指定';
+        pmTotalsMap[pm] = (pmTotalsMap[pm] || 0) + (Number(f.amount) || 0);
+      });
+      const pmBreakdown = Object.entries(pmTotalsMap).sort((a, b) => b[1] - a[1]);
+
+      // フィルタ選択肢
+      const usedCategories = [...new Set([
+        ...appData.financeConfig.expenseCategories,
+        ...appData.financeConfig.incomeCategories,
+        ...periodItems.map(f => f.category).filter(Boolean)
+      ])];
+      const usedPayments = [...new Set([
+        ...appData.financeConfig.paymentMethods,
+        ...periodItems.map(f => f.paymentMethod || '未指定')
+      ])];
+
+      const filteredItems = getFilteredFinanceItems(periodItems);
+      const hasActiveFilter = financeViewState.typeFilter !== 'all' || financeViewState.categoryFilter !== 'ALL' || financeViewState.paymentFilter !== 'ALL' || (financeViewState.search || '').trim() !== '';
+
       container.innerHTML = `
-        <div class="space-y-6">
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="space-y-5">
+          <!-- ヘッダー -->
+          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div>
               <h2 class="text-xl sm:text-2xl font-extrabold text-white flex items-center gap-2"><i class="fa-solid fa-wallet text-amber-400"></i> 家計簿</h2>
+              <p class="text-xs text-slate-400 mt-1">月別の収支分析、予算管理、固定費の一括計上、CSV書き出しに対応しています。</p>
             </div>
-            <button onclick="openFinanceModal()" class="self-start sm:self-auto px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-semibold text-xs sm:text-sm flex items-center gap-2"><i class="fa-solid fa-plus text-xs"></i> 支出・収入を記録</button>
+            <div class="flex flex-wrap items-center gap-2">
+              <button onclick="openFinanceModal()" class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-bold text-xs shadow-lg shadow-amber-500/20 flex items-center gap-1.5">
+                <i class="fa-solid fa-plus text-xs"></i> 収支を記録
+              </button>
+              <button onclick="openRecurringModal()" class="px-3.5 py-2.5 rounded-xl bg-hub-card border border-hub-border hover:border-slate-500 text-slate-200 font-semibold text-xs flex items-center gap-1.5">
+                <i class="fa-solid fa-repeat text-cyan-400"></i> 固定費・定期
+              </button>
+              <button onclick="openFinanceSettingsModal()" class="px-3.5 py-2.5 rounded-xl bg-hub-card border border-hub-border hover:border-slate-500 text-slate-200 font-semibold text-xs flex items-center gap-1.5">
+                <i class="fa-solid fa-sliders text-indigo-400"></i> 予算・カテゴリ
+              </button>
+              <button onclick="exportFinanceCsv()" class="px-3.5 py-2.5 rounded-xl bg-hub-card border border-hub-border hover:border-slate-500 text-slate-200 font-semibold text-xs flex items-center gap-1.5">
+                <i class="fa-solid fa-file-csv text-emerald-400"></i> CSV出力
+              </button>
+            </div>
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div class="bg-hub-card border border-hub-border rounded-2xl p-5"><span class="text-xs text-slate-400">総収入</span><p class="text-2xl font-extrabold text-emerald-400 mt-2">¥${totalIncome.toLocaleString()}</p></div>
-            <div class="bg-hub-card border border-hub-border rounded-2xl p-5"><span class="text-xs text-slate-400">総支出</span><p class="text-2xl font-extrabold text-rose-400 mt-2">¥${totalExpense.toLocaleString()}</p></div>
-            <div class="bg-hub-card border border-hub-border rounded-2xl p-5"><span class="text-xs text-slate-400">収支差額</span><p class="text-2xl font-extrabold text-blue-400 mt-2">¥${(totalIncome - totalExpense).toLocaleString()}</p></div>
-          </div>
-          <div class="bg-hub-card border border-hub-border rounded-2xl p-5">
-            <h3 class="font-bold text-white text-base mb-4">取引履歴</h3>
-            ${appData.finance.length === 0 ? '<p class="text-xs text-slate-400 py-6 text-center">取引記録はまだありません</p>' : `
-              <div class="space-y-2">
-                ${appData.finance.map(f => `
-                  <div class="flex items-center justify-between p-3 rounded-xl bg-hub-sidebar border border-hub-border">
-                    <div class="flex items-center gap-3">
-                      <div class="w-8 h-8 rounded-lg flex items-center justify-center text-xs ${f.type==='income'?'bg-emerald-500/20 text-emerald-400':'bg-rose-500/20 text-rose-400'}">
-                        <i class="fa-solid ${f.type==='income'?'fa-arrow-down':'fa-arrow-up'}"></i>
-                      </div>
-                      <div>
-                        <h4 class="font-bold text-white text-xs sm:text-sm">${escapeHtml(f.memo || f.category)}</h4>
-                        <p class="text-[11px] text-slate-400">${f.date} · ${escapeHtml(f.category)}</p>
-                      </div>
-                    </div>
-                    <div class="flex items-center gap-3">
-                      <span class="font-extrabold text-sm ${f.type==='income'?'text-emerald-400':'text-slate-100'}">${f.type==='income'?'+':'-'}¥${(f.amount||0).toLocaleString()}</span>
-                      <button onclick="deleteFinance('${f.id}')" class="text-slate-400 hover:text-rose-400"><i class="fa-solid fa-trash-can text-xs"></i></button>
-                    </div>
-                  </div>
-                `).join('')}
+
+          <!-- 期間切替バー -->
+          <div class="bg-hub-card border border-hub-border rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2">
+              <button onclick="setFinanceMonth('${prevMonth}')" class="px-3 py-1.5 rounded-xl bg-hub-sidebar border border-hub-border hover:border-slate-500 text-xs text-slate-200">
+                <i class="fa-solid fa-chevron-left mr-1"></i>前月
+              </button>
+              <div class="px-3 py-1.5 rounded-xl bg-slate-900/70 border border-hub-border text-xs sm:text-sm font-extrabold text-white min-w-[120px] text-center">
+                ${isShowAll ? '全期間' : formatMonthLabel(activeMonth)}
               </div>
-            `}
+              <button onclick="setFinanceMonth('${shiftMonthStr(activeMonth, 1)}')" class="px-3 py-1.5 rounded-xl bg-hub-sidebar border border-hub-border hover:border-slate-500 text-xs text-slate-200">
+                翌月<i class="fa-solid fa-chevron-right ml-1"></i>
+              </button>
+            </div>
+            <div class="flex items-center gap-2 text-xs">
+              <button onclick="setFinanceMonth('${currentMonth}')" class="px-3 py-1.5 rounded-xl ${!isShowAll && activeMonth === currentMonth ? 'bg-blue-600 text-white font-bold' : 'bg-hub-sidebar border border-hub-border text-slate-300 hover:text-white'}">今月</button>
+              <button onclick="toggleFinanceShowAll(${!isShowAll})" class="px-3 py-1.5 rounded-xl ${isShowAll ? 'bg-amber-500 text-slate-950 font-bold' : 'bg-hub-sidebar border border-hub-border text-slate-300 hover:text-white'}">全期間</button>
+            </div>
+          </div>
+
+          ${unappliedRecurring.length > 0 ? `
+            <div class="bg-cyan-500/10 border border-cyan-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="text-xs text-cyan-100 flex items-start sm:items-center gap-2.5">
+                <i class="fa-solid fa-bell text-cyan-400 mt-0.5 sm:mt-0"></i>
+                <div>
+                  <b>${formatMonthLabel(activeMonth)}</b> に未計上の固定費・定期項目が <b>${unappliedRecurring.length}件</b> あります
+                  <span class="text-cyan-300 ml-1">(${unappliedInc > 0 ? `収入 +¥${unappliedInc.toLocaleString()} ` : ''}${unappliedExp > 0 ? `支出 -¥${unappliedExp.toLocaleString()}` : ''})</span>
+                </div>
+              </div>
+              <button onclick="applyRecurringToMonth('${activeMonth}')" class="self-start sm:self-auto px-3.5 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs shrink-0">
+                <i class="fa-solid fa-bolt mr-1"></i> この月に一括計上
+              </button>
+            </div>
+          ` : ''}
+
+          <!-- KPIサマリー4カード -->
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div class="bg-hub-card border border-hub-border rounded-2xl p-4 sm:p-5">
+              <div class="flex items-center justify-between text-xs text-slate-400"><span>収入</span><i class="fa-solid fa-arrow-trend-up text-emerald-400"></i></div>
+              <p class="text-xl sm:text-2xl font-extrabold text-emerald-400 mt-2">¥${totalIncome.toLocaleString()}</p>
+              <div class="mt-2 text-[11px]">${formatDiffHtml(totalIncome, prevIncome, false)}</div>
+            </div>
+            <div class="bg-hub-card border border-hub-border rounded-2xl p-4 sm:p-5">
+              <div class="flex items-center justify-between text-xs text-slate-400"><span>支出</span><i class="fa-solid fa-arrow-trend-down text-rose-400"></i></div>
+              <p class="text-xl sm:text-2xl font-extrabold text-rose-400 mt-2">¥${totalExpense.toLocaleString()}</p>
+              <div class="mt-2 text-[11px] flex flex-wrap gap-x-2">${formatDiffHtml(totalExpense, prevExpense, true)}${!isShowAll ? `<span class="text-slate-400">· 日平均 ¥${dailyAvgExpense.toLocaleString()}</span>` : ''}</div>
+            </div>
+            <div class="bg-hub-card border border-hub-border rounded-2xl p-4 sm:p-5">
+              <div class="flex items-center justify-between text-xs text-slate-400"><span>収支差額</span><i class="fa-solid fa-scale-balanced text-blue-400"></i></div>
+              <p class="text-xl sm:text-2xl font-extrabold ${netBalance >= 0 ? 'text-blue-400' : 'text-rose-400'} mt-2">${netBalance >= 0 ? '+' : '-'}¥${Math.abs(netBalance).toLocaleString()}</p>
+              <div class="mt-2 text-[11px] text-slate-400">${savingsRate !== null ? `貯蓄率: <b class="${savingsRate >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${savingsRate}%</b>` : '収入登録で貯蓄率を表示'}</div>
+            </div>
+            <div onclick="${monthlyBudget === 0 ? 'openFinanceSettingsModal()' : ''}" class="bg-hub-card border border-hub-border rounded-2xl p-4 sm:p-5 ${monthlyBudget === 0 ? 'cursor-pointer hover:border-indigo-400/50' : ''}">
+              <div class="flex items-center justify-between text-xs text-slate-400"><span>月間予算${isShowAll ? ' (参考)' : ''}</span><i class="fa-solid fa-bullseye text-indigo-400"></i></div>
+              ${monthlyBudget > 0 ? `
+                <p class="text-xl sm:text-2xl font-extrabold ${budgetRemaining >= 0 ? 'text-white' : 'text-rose-400'} mt-2">${budgetRemaining >= 0 ? `残 ¥${budgetRemaining.toLocaleString()}` : `超過 ¥${Math.abs(budgetRemaining).toLocaleString()}`}</p>
+                <div class="w-full bg-slate-800 rounded-full h-1.5 mt-2 overflow-hidden"><div class="${budgetBarColor} h-1.5 rounded-full" style="width:${budgetBarWidth}%"></div></div>
+                <div class="mt-1.5 text-[11px] text-slate-400 flex justify-between">
+                  <span>${budgetPct}% / ¥${monthlyBudget.toLocaleString()}</span>
+                  ${dailyBudgetLeft !== null ? `<span class="${dailyBudgetLeft >= 0 ? 'text-cyan-300' : 'text-rose-400'}">${dailyBudgetLeft >= 0 ? `¥${dailyBudgetLeft.toLocaleString()}/日` : '予算超過'}</span>` : ''}
+                </div>
+              ` : `
+                <p class="text-sm font-bold text-indigo-300 mt-3">予算を設定する</p>
+                <p class="text-[11px] text-slate-400 mt-1">クリックして月間予算・カテゴリ予算を登録</p>
+              `}
+            </div>
+          </div>
+
+          <!-- グラフ＆内訳 2カラム -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div class="bg-hub-card border border-hub-border rounded-2xl p-5 space-y-4">
+              <div class="flex items-center justify-between">
+                <h3 class="font-bold text-white text-sm sm:text-base flex items-center gap-2"><i class="fa-solid fa-chart-pie text-amber-400"></i> カテゴリー別支出内訳</h3>
+                ${financeViewState.categoryFilter !== 'ALL' ? `<button onclick="setFinanceCategoryFilter('ALL')" class="text-[11px] text-amber-300 hover:underline">絞り込み解除</button>` : '<span class="text-[11px] text-slate-400">項目クリックで絞り込み</span>'}
+              </div>
+              ${catBreakdown.length === 0 ? `
+                <div class="py-12 text-center text-xs text-slate-400">この期間の支出データはありません</div>
+              ` : `
+                <div class="grid grid-cols-1 sm:grid-cols-5 gap-4 items-center">
+                  <div class="sm:col-span-2 h-48"><canvas id="financeCategoryChart"></canvas></div>
+                  <div class="sm:col-span-3 space-y-2 max-h-56 overflow-y-auto pr-1">
+                    ${catBreakdown.map(([cat, amt]) => {
+                      const pct = totalExpense > 0 ? Math.round((amt / totalExpense) * 100) : 0;
+                      const color = getFinanceCategoryColor(cat);
+                      const catBudget = Number((appData.financeConfig.categoryBudgets || {})[cat]) || 0;
+                      const catPct = catBudget > 0 ? Math.round((amt / catBudget) * 100) : 0;
+                      const active = financeViewState.categoryFilter === cat;
+                      return `
+                        <button type="button" data-cat="${escapeHtml(cat)}" onclick="setFinanceCategoryFilter(this.dataset.cat)" class="w-full text-left p-2 rounded-xl border transition-all ${active ? 'bg-amber-500/15 border-amber-400/50' : 'bg-hub-sidebar/70 border-hub-border/60 hover:border-slate-600'}">
+                          <div class="flex items-center justify-between text-xs">
+                            <span class="flex items-center gap-2 text-slate-200 font-medium truncate">
+                              <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${color}"></span>
+                              <span class="truncate">${escapeHtml(cat)}</span>
+                            </span>
+                            <span class="text-white font-bold shrink-0 ml-2">¥${amt.toLocaleString()} <span class="text-[10px] text-slate-400 font-normal">(${pct}%)</span></span>
+                          </div>
+                          ${catBudget > 0 ? `
+                            <div class="mt-1.5 flex items-center gap-2">
+                              <div class="flex-1 bg-slate-800 rounded-full h-1 overflow-hidden">
+                                <div class="${catPct > 100 ? 'bg-rose-500' : catPct >= 80 ? 'bg-amber-400' : 'bg-emerald-400'} h-1 rounded-full" style="width:${Math.min(100, catPct)}%"></div>
+                              </div>
+                              <span class="text-[10px] ${catPct > 100 ? 'text-rose-400 font-bold' : 'text-slate-400'}">${catPct}% / ¥${catBudget.toLocaleString()}</span>
+                            </div>
+                          ` : ''}
+                        </button>
+                      `;
+                    }).join('')}
+                  </div>
+                </div>
+              `}
+            </div>
+
+            <div class="bg-hub-card border border-hub-border rounded-2xl p-5 space-y-4">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="font-bold text-white text-sm sm:text-base flex items-center gap-2">
+                  <i class="fa-solid ${financeViewState.rightChartTab === 'trend' ? 'fa-chart-column text-cyan-400' : 'fa-credit-card text-indigo-400'}"></i>
+                  ${financeViewState.rightChartTab === 'trend' ? '直近6ヶ月の収支推移' : '支払い方法別支出'}
+                </h3>
+                <div class="flex p-0.5 rounded-lg bg-hub-sidebar border border-hub-border text-[11px]">
+                  <button onclick="setFinanceRightChartTab('trend')" class="px-2.5 py-1 rounded-md ${financeViewState.rightChartTab === 'trend' ? 'bg-blue-600 text-white font-bold' : 'text-slate-400 hover:text-white'}">月別推移</button>
+                  <button onclick="setFinanceRightChartTab('payment')" class="px-2.5 py-1 rounded-md ${financeViewState.rightChartTab === 'payment' ? 'bg-blue-600 text-white font-bold' : 'text-slate-400 hover:text-white'}">支払方法</button>
+                </div>
+              </div>
+              ${financeViewState.rightChartTab === 'trend' ? `
+                <div class="h-56 w-full"><canvas id="financeTrendChart"></canvas></div>
+              ` : `
+                ${pmBreakdown.length === 0 ? `<div class="py-12 text-center text-xs text-slate-400">この期間の支出データはありません</div>` : `
+                  <div class="space-y-2.5 max-h-56 overflow-y-auto pr-1">
+                    ${pmBreakdown.map(([pm, amt]) => {
+                      const pct = totalExpense > 0 ? Math.round((amt / totalExpense) * 100) : 0;
+                      return `
+                        <div class="p-3 rounded-xl bg-hub-sidebar border border-hub-border/70 space-y-1.5">
+                          <div class="flex items-center justify-between text-xs">
+                            <span class="font-semibold text-slate-200">${escapeHtml(pm)}</span>
+                            <span class="font-bold text-white">¥${amt.toLocaleString()} <span class="text-[10px] text-slate-400 font-normal">(${pct}%)</span></span>
+                          </div>
+                          <div class="w-full bg-slate-800 rounded-full h-1.5 overflow-hidden">
+                            <div class="bg-indigo-400 h-1.5 rounded-full" style="width:${pct}%"></div>
+                          </div>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                `}
+              `}
+            </div>
+          </div>
+
+          <!-- 取引履歴（検索・フィルタ・日付グループ） -->
+          <div class="bg-hub-card border border-hub-border rounded-2xl p-5 space-y-4">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div>
+                <h3 class="font-bold text-white text-base">取引履歴</h3>
+                <div id="finance-tx-summary" class="text-[11px] text-slate-400 mt-0.5">${renderFinanceTxSummaryHtml(filteredItems)}</div>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+                <div class="flex p-0.5 rounded-xl bg-hub-sidebar border border-hub-border">
+                  <button onclick="setFinanceTypeFilter('all')" class="px-2.5 py-1.5 rounded-lg ${financeViewState.typeFilter === 'all' ? 'bg-slate-700 text-white font-bold' : 'text-slate-400'}">すべて</button>
+                  <button onclick="setFinanceTypeFilter('expense')" class="px-2.5 py-1.5 rounded-lg ${financeViewState.typeFilter === 'expense' ? 'bg-rose-600/80 text-white font-bold' : 'text-slate-400'}">支出</button>
+                  <button onclick="setFinanceTypeFilter('income')" class="px-2.5 py-1.5 rounded-lg ${financeViewState.typeFilter === 'income' ? 'bg-emerald-600/80 text-white font-bold' : 'text-slate-400'}">収入</button>
+                </div>
+                <select onchange="setFinanceCategoryFilter(this.value)" class="px-2.5 py-1.5 bg-hub-sidebar border border-hub-border rounded-xl text-slate-200">
+                  <option value="ALL" ${financeViewState.categoryFilter === 'ALL' ? 'selected' : ''}>全カテゴリー</option>
+                  ${usedCategories.map(c => `<option value="${escapeHtml(c)}" ${financeViewState.categoryFilter === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+                </select>
+                <select onchange="setFinancePaymentFilter(this.value)" class="px-2.5 py-1.5 bg-hub-sidebar border border-hub-border rounded-xl text-slate-200">
+                  <option value="ALL" ${financeViewState.paymentFilter === 'ALL' ? 'selected' : ''}>全支払方法</option>
+                  ${usedPayments.map(p => `<option value="${escapeHtml(p)}" ${financeViewState.paymentFilter === p ? 'selected' : ''}>${escapeHtml(p)}</option>`).join('')}
+                </select>
+                <input type="text" id="finance-search-input" value="${escapeHtml(financeViewState.search)}" oninput="setFinanceSearch(this.value)" placeholder="メモ・金額で検索..." class="px-3 py-1.5 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100 placeholder-slate-500 w-40">
+                ${hasActiveFilter ? `<button onclick="resetFinanceFilters()" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300">リセット</button>` : ''}
+              </div>
+            </div>
+            <div id="finance-tx-list">${renderFinanceTransactionListHtml(filteredItems)}</div>
           </div>
         </div>
       `;
+
+      setTimeout(() => initFinanceCharts(periodItems, activeMonth), 50);
+    }
+
+    function initFinanceCharts(periodItems, refMonth) {
+      if (financeCharts.category) { financeCharts.category.destroy(); financeCharts.category = null; }
+      if (financeCharts.trend) { financeCharts.trend.destroy(); financeCharts.trend = null; }
+
+      const catCtx = document.getElementById('financeCategoryChart');
+      if (catCtx) {
+        const catMap = {};
+        periodItems.filter(f => f.type === 'expense').forEach(f => {
+          const c = f.category || 'その他';
+          catMap[c] = (catMap[c] || 0) + (Number(f.amount) || 0);
+        });
+        const entries = Object.entries(catMap).sort((a, b) => b[1] - a[1]);
+        if (entries.length > 0) {
+          financeCharts.category = new Chart(catCtx, {
+            type: 'doughnut',
+            data: {
+              labels: entries.map(([c]) => c),
+              datasets: [{
+                data: entries.map(([, v]) => v),
+                backgroundColor: entries.map(([c]) => getFinanceCategoryColor(c)),
+                borderWidth: 0
+              }]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              cutout: '62%',
+              plugins: {
+                legend: { display: false }
+              }
+            }
+          });
+        }
+      }
+
+      const trendCtx = document.getElementById('financeTrendChart');
+      if (trendCtx) {
+        const months = [];
+        for (let i = -5; i <= 0; i++) months.push(shiftMonthStr(refMonth, i));
+        const incSeries = months.map(m => appData.finance.filter(f => f.type === 'income' && (f.date || '').startsWith(m)).reduce((s, f) => s + (Number(f.amount) || 0), 0));
+        const expSeries = months.map(m => appData.finance.filter(f => f.type === 'expense' && (f.date || '').startsWith(m)).reduce((s, f) => s + (Number(f.amount) || 0), 0));
+        const netSeries = months.map((_, idx) => incSeries[idx] - expSeries[idx]);
+
+        financeCharts.trend = new Chart(trendCtx, {
+          type: 'bar',
+          data: {
+            labels: months.map(m => `${Number(m.slice(5))}月`),
+            datasets: [
+              { label: '収入', data: incSeries, backgroundColor: 'rgba(16, 185, 129, 0.7)', borderRadius: 4 },
+              { label: '支出', data: expSeries, backgroundColor: 'rgba(244, 63, 94, 0.7)', borderRadius: 4 },
+              { label: '収支差額', type: 'line', data: netSeries, borderColor: '#38bdf8', backgroundColor: '#38bdf8', tension: 0.25 }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { labels: { color: '#94a3b8' } } },
+            scales: {
+              x: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#94a3b8' } },
+              y: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#94a3b8' } }
+            }
+          }
+        });
+      }
     }
 
     function renderDiaryView(container) {
@@ -2886,35 +3412,484 @@
     }
     function deleteTask(id) { appData.tasks = appData.tasks.filter(x => x.id !== id); saveAppData(); renderCurrentView(); }
 
-    function openFinanceModal() {
+    let financeModalState = { editId: null, type: 'expense', category: '', paymentMethod: '' };
+
+    function openFinanceModal(editId = null, prefill = null) {
+      ensureFinanceSchema();
+      const target = editId ? appData.finance.find(x => x.id === editId) : prefill;
+      const type = (target && target.type) ? target.type : 'expense';
+      const cats = type === 'income' ? appData.financeConfig.incomeCategories : appData.financeConfig.expenseCategories;
+      const defaultCat = (target && target.category && cats.includes(target.category)) ? target.category : (target && target.category ? target.category : (cats[0] || 'その他'));
+      const pms = appData.financeConfig.paymentMethods;
+      const defaultPm = (target && target.paymentMethod) ? target.paymentMethod : (pms[0] || 'その他');
+      const dateVal = (target && target.date) ? target.date : getTodayStr();
+      const amountVal = (target && target.amount) ? target.amount : '';
+      const memoVal = (target && target.memo) ? target.memo : '';
+
+      financeModalState = { editId: editId || null, type, category: defaultCat, paymentMethod: defaultPm };
+
+      const memoSuggestions = [...new Set(appData.finance.map(f => f.memo).filter(Boolean))].slice(0, 30);
       const m = document.getElementById('modal-container');
       m.innerHTML = `
-        <div class="bg-hub-card border border-hub-border rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-4">
-          <div class="flex items-center justify-between pb-3 border-b border-hub-border"><h3 class="font-bold text-white text-base">収支を記録</h3><button onclick="closeModal()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button></div>
-          <div class="space-y-3 text-xs">
-            <div class="flex gap-2">
-              <label class="flex-1 text-center py-2 rounded-xl bg-rose-500/20 text-rose-300 font-bold cursor-pointer"><input type="radio" name="fin-type" value="expense" checked class="mr-1"> 支出</label>
-              <label class="flex-1 text-center py-2 rounded-xl bg-emerald-500/20 text-emerald-300 font-bold cursor-pointer"><input type="radio" name="fin-type" value="income" class="mr-1"> 収入</label>
-            </div>
-            <div><label class="block text-slate-400 mb-1">金額 (円)</label><input type="number" id="fin-amount" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100 font-bold"></div>
-            <div class="grid grid-cols-2 gap-2">
-              <div><label class="block text-slate-400 mb-1">カテゴリー</label><select id="fin-cat" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"><option value="食費">食費</option><option value="日用品">日用品</option><option value="交通費">交通費</option><option value="健康・サプリ">健康・サプリ</option><option value="趣味・娯楽">趣味・娯楽</option><option value="自己投資">自己投資</option><option value="給与">給与</option><option value="その他">その他</option></select></div>
-              <div><label class="block text-slate-400 mb-1">日付</label><input type="date" id="fin-date" value="${getTodayStr()}" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
-            </div>
-            <div><label class="block text-slate-400 mb-1">メモ</label><input type="text" id="fin-memo" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+        <div class="bg-hub-card border border-hub-border rounded-2xl p-5 sm:p-6 max-w-lg w-full shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+          <div class="flex items-center justify-between pb-3 border-b border-hub-border">
+            <h3 class="font-bold text-white text-base">${editId ? '収支を編集' : '収支を記録'}</h3>
+            <button onclick="closeModal()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
           </div>
-          <div class="flex justify-end gap-2"><button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs">キャンセル</button><button onclick="submitFinance()" class="px-4 py-2 rounded-xl bg-amber-600 text-white font-semibold text-xs">登録</button></div>
+          <div id="fin-modal-feedback" class="hidden px-3 py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-semibold"></div>
+          <div class="space-y-3.5 text-xs">
+            <div class="flex gap-2">
+              <button type="button" id="fin-type-btn-expense" onclick="onFinanceTypeChange('expense')" class="flex-1 py-2.5 rounded-xl font-bold transition-all ${type === 'expense' ? 'bg-rose-500/30 text-rose-200 border border-rose-400/50' : 'bg-hub-sidebar text-slate-400 border border-hub-border'}">支出</button>
+              <button type="button" id="fin-type-btn-income" onclick="onFinanceTypeChange('income')" class="flex-1 py-2.5 rounded-xl font-bold transition-all ${type === 'income' ? 'bg-emerald-500/30 text-emerald-200 border border-emerald-400/50' : 'bg-hub-sidebar text-slate-400 border border-hub-border'}">収入</button>
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">金額 (円)</label>
+              <input type="number" inputmode="numeric" id="fin-amount" value="${amountVal}" placeholder="例: 1200" class="w-full px-3 py-2.5 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100 font-extrabold text-base">
+              <div class="flex flex-wrap gap-1.5 mt-2">
+                ${[100, 500, 1000, 5000].map(v => `<button type="button" onclick="addFinanceAmount(${v})" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-hub-border text-slate-200 font-semibold">+${v.toLocaleString()}</button>`).join('')}
+                <button type="button" onclick="addFinanceAmount(0)" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-hub-border text-slate-400">クリア</button>
+              </div>
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1.5">カテゴリー</label>
+              <div id="fin-cat-pills" class="flex flex-wrap gap-1.5"></div>
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1.5">支払い方法</label>
+              <div id="fin-pm-pills" class="flex flex-wrap gap-1.5"></div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label class="block text-slate-400 mb-1">日付</label>
+                <div class="flex gap-1.5">
+                  <input type="date" id="fin-date" value="${dateVal}" class="flex-1 px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100">
+                  <button type="button" onclick="document.getElementById('fin-date').value='${getOffsetDateStr(-1)}'" class="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300">昨日</button>
+                  <button type="button" onclick="document.getElementById('fin-date').value='${getTodayStr()}'" class="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300">今日</button>
+                </div>
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1">メモ</label>
+                <input type="text" id="fin-memo" list="fin-memo-suggestions" value="${escapeHtml(memoVal)}" placeholder="例: スーパー・ランチ等" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100">
+                <datalist id="fin-memo-suggestions">${memoSuggestions.map(s => `<option value="${escapeHtml(s)}">`).join('')}</datalist>
+              </div>
+            </div>
+          </div>
+          <div class="pt-3 border-t border-hub-border flex flex-wrap justify-end gap-2">
+            <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs">閉じる</button>
+            ${!editId ? `<button onclick="submitFinance(true)" class="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-semibold text-xs">保存して続けて入力</button>` : ''}
+            <button onclick="submitFinance(false)" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs">${editId ? '更新する' : '登録する'}</button>
+          </div>
+        </div>
+      `;
+      renderFinanceModalPills();
+      m.classList.remove('hidden');
+      setTimeout(() => document.getElementById('fin-amount')?.focus(), 50);
+    }
+
+    function renderFinanceModalPills() {
+      ensureFinanceSchema();
+      const catsBase = financeModalState.type === 'income' ? appData.financeConfig.incomeCategories : appData.financeConfig.expenseCategories;
+      const cats = (financeModalState.category && !catsBase.includes(financeModalState.category)) ? [financeModalState.category, ...catsBase] : catsBase;
+      const catBox = document.getElementById('fin-cat-pills');
+      if (catBox) {
+        catBox.innerHTML = cats.map(c => {
+          const active = financeModalState.category === c;
+          return `<button type="button" data-cat="${escapeHtml(c)}" onclick="selectFinanceModalCategory(this.dataset.cat)" class="px-2.5 py-1.5 rounded-lg border text-xs transition-all ${active ? 'bg-amber-500/25 border-amber-400 text-amber-200 font-bold' : 'bg-hub-sidebar border-hub-border text-slate-300 hover:border-slate-500'}">${escapeHtml(c)}</button>`;
+        }).join('');
+      }
+      const pmsBase = appData.financeConfig.paymentMethods;
+      const pms = (financeModalState.paymentMethod && !pmsBase.includes(financeModalState.paymentMethod)) ? [financeModalState.paymentMethod, ...pmsBase] : pmsBase;
+      const pmBox = document.getElementById('fin-pm-pills');
+      if (pmBox) {
+        pmBox.innerHTML = pms.map(p => {
+          const active = financeModalState.paymentMethod === p;
+          return `<button type="button" data-pm="${escapeHtml(p)}" onclick="selectFinanceModalPayment(this.dataset.pm)" class="px-2.5 py-1.5 rounded-lg border text-xs transition-all ${active ? 'bg-indigo-500/25 border-indigo-400 text-indigo-200 font-bold' : 'bg-hub-sidebar border-hub-border text-slate-300 hover:border-slate-500'}">${escapeHtml(p)}</button>`;
+        }).join('');
+      }
+    }
+
+    function onFinanceTypeChange(type) {
+      ensureFinanceSchema();
+      financeModalState.type = type;
+      const cats = type === 'income' ? appData.financeConfig.incomeCategories : appData.financeConfig.expenseCategories;
+      if (!cats.includes(financeModalState.category)) financeModalState.category = cats[0] || 'その他';
+      const expBtn = document.getElementById('fin-type-btn-expense');
+      const incBtn = document.getElementById('fin-type-btn-income');
+      if (expBtn) expBtn.className = `flex-1 py-2.5 rounded-xl font-bold transition-all ${type === 'expense' ? 'bg-rose-500/30 text-rose-200 border border-rose-400/50' : 'bg-hub-sidebar text-slate-400 border border-hub-border'}`;
+      if (incBtn) incBtn.className = `flex-1 py-2.5 rounded-xl font-bold transition-all ${type === 'income' ? 'bg-emerald-500/30 text-emerald-200 border border-emerald-400/50' : 'bg-hub-sidebar text-slate-400 border border-hub-border'}`;
+      renderFinanceModalPills();
+    }
+
+    function selectFinanceModalCategory(cat) {
+      financeModalState.category = cat;
+      renderFinanceModalPills();
+    }
+    function selectFinanceModalPayment(pm) {
+      financeModalState.paymentMethod = pm;
+      renderFinanceModalPills();
+    }
+    function addFinanceAmount(delta) {
+      const el = document.getElementById('fin-amount');
+      if (!el) return;
+      if (delta === 0) { el.value = ''; el.focus(); return; }
+      const curr = parseInt(el.value, 10) || 0;
+      el.value = curr + delta;
+    }
+
+    function submitFinance(keepOpen = false) {
+      const amount = parseInt(document.getElementById('fin-amount').value, 10);
+      if (!amount || amount <= 0) return alert('有効な金額を入力してください');
+      const dateVal = document.getElementById('fin-date').value || getTodayStr();
+      const memoVal = document.getElementById('fin-memo').value.trim();
+
+      if (financeModalState.editId) {
+        const idx = appData.finance.findIndex(x => x.id === financeModalState.editId);
+        if (idx >= 0) {
+          appData.finance[idx] = {
+            ...appData.finance[idx],
+            type: financeModalState.type,
+            amount,
+            category: financeModalState.category || 'その他',
+            paymentMethod: financeModalState.paymentMethod || 'その他',
+            date: dateVal,
+            memo: memoVal
+          };
+        }
+      } else {
+        appData.finance.unshift({
+          id: 'f_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          type: financeModalState.type,
+          amount,
+          category: financeModalState.category || 'その他',
+          paymentMethod: financeModalState.paymentMethod || 'その他',
+          date: dateVal,
+          memo: memoVal
+        });
+      }
+
+      if (/^\d{4}-\d{2}/.test(dateVal)) {
+        financeViewState.month = dateVal.slice(0, 7);
+        financeViewState.showAll = false;
+      }
+
+      saveAppData();
+      renderCurrentView();
+      if (keepOpen && !financeModalState.editId) {
+        document.getElementById('fin-amount').value = '';
+        document.getElementById('fin-memo').value = '';
+        const fb = document.getElementById('fin-modal-feedback');
+        if (fb) {
+          fb.textContent = `¥${amount.toLocaleString()} (${financeModalState.category}) を登録しました`;
+          fb.classList.remove('hidden');
+        }
+        document.getElementById('fin-amount').focus();
+      } else {
+        closeModal();
+      }
+    }
+
+    function duplicateFinance(id) {
+      const item = appData.finance.find(x => x.id === id);
+      if (!item) return;
+      openFinanceModal(null, { ...item, date: getTodayStr() });
+    }
+
+    function deleteFinance(id) {
+      if (!confirm('この取引記録を削除しますか？')) return;
+      appData.finance = appData.finance.filter(x => x.id !== id);
+      saveAppData();
+      renderCurrentView();
+    }
+
+    // 固定費・定期収支モーダル
+    function openRecurringModal() {
+      ensureFinanceSchema();
+      const items = appData.financeConfig.recurringItems || [];
+      const activeMonth = financeViewState.month || getCurrentMonthStr();
+      const m = document.getElementById('modal-container');
+      m.innerHTML = `
+        <div class="bg-hub-card border border-hub-border rounded-2xl p-5 sm:p-6 max-w-xl w-full shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+          <div class="flex items-center justify-between pb-3 border-b border-hub-border">
+            <h3 class="font-bold text-white text-base flex items-center gap-2"><i class="fa-solid fa-repeat text-cyan-400"></i> 固定費・定期収支の管理</h3>
+            <button onclick="closeModal()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+          <div class="p-3.5 rounded-xl bg-hub-sidebar border border-hub-border space-y-3 text-xs">
+            <div class="font-bold text-slate-200">新しい定期項目を追加（家賃・サブスク・給与など）</div>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              <div>
+                <label class="block text-slate-400 mb-1">種別</label>
+                <select id="rec-type" onchange="onRecurringTypeChange()" class="w-full px-2.5 py-2 bg-slate-900 border border-hub-border rounded-xl text-slate-100">
+                  <option value="expense">支出</option>
+                  <option value="income">収入</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1">金額 (円)</label>
+                <input type="number" inputmode="numeric" id="rec-amount" placeholder="10000" class="w-full px-2.5 py-2 bg-slate-900 border border-hub-border rounded-xl text-slate-100">
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1">毎月何日</label>
+                <input type="number" inputmode="numeric" min="1" max="31" id="rec-day" value="25" class="w-full px-2.5 py-2 bg-slate-900 border border-hub-border rounded-xl text-slate-100">
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1">カテゴリー</label>
+                <select id="rec-cat" class="w-full px-2.5 py-2 bg-slate-900 border border-hub-border rounded-xl text-slate-100"></select>
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1">支払い方法</label>
+                <select id="rec-pm" class="w-full px-2.5 py-2 bg-slate-900 border border-hub-border rounded-xl text-slate-100">
+                  ${appData.financeConfig.paymentMethods.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1">メモ</label>
+                <input type="text" id="rec-memo" placeholder="例: 家賃・Spotify" class="w-full px-2.5 py-2 bg-slate-900 border border-hub-border rounded-xl text-slate-100">
+              </div>
+            </div>
+            <div class="flex justify-end">
+              <button onclick="addRecurringItem()" class="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-semibold">定期項目を追加</button>
+            </div>
+          </div>
+          <div class="space-y-2 max-h-60 overflow-y-auto pr-1 text-xs">
+            ${items.length === 0 ? '<p class="text-center text-slate-400 py-4">定期項目はまだありません</p>' : items.map(r => `
+              <div class="flex items-center justify-between gap-2 p-3 rounded-xl bg-hub-sidebar border border-hub-border">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2">
+                    <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${r.type === 'income' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}">${r.type === 'income' ? '収入' : '支出'}</span>
+                    <span class="font-bold text-white truncate">${escapeHtml(r.memo || r.category)}</span>
+                    <span class="text-slate-400">毎月${r.dayOfMonth || 1}日</span>
+                  </div>
+                  <div class="text-[11px] text-slate-400 mt-1">${escapeHtml(r.category)} · ${escapeHtml(r.paymentMethod || '')} · <b class="text-slate-200">¥${(Number(r.amount) || 0).toLocaleString()}</b></div>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                  <button data-id="${escapeHtml(r.id)}" onclick="toggleRecurringItem(this.dataset.id)" class="px-2 py-1 rounded-lg border text-[11px] ${r.enabled !== false ? 'bg-emerald-500/20 border-emerald-500/30 text-emerald-300' : 'bg-slate-800 border-hub-border text-slate-400'}">${r.enabled !== false ? '有効' : '停止'}</button>
+                  <button data-id="${escapeHtml(r.id)}" onclick="deleteRecurringItem(this.dataset.id)" class="text-slate-400 hover:text-rose-400 p-1"><i class="fa-solid fa-trash-can"></i></button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+          <div class="pt-3 border-t border-hub-border flex flex-wrap justify-between items-center gap-2">
+            <button onclick="applyRecurringToMonth('${activeMonth}'); closeModal();" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs"><i class="fa-solid fa-bolt mr-1"></i> ${formatMonthLabel(activeMonth)}に未計上分を一括計上</button>
+            <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs">閉じる</button>
+          </div>
+        </div>
+      `;
+      onRecurringTypeChange();
+      m.classList.remove('hidden');
+    }
+
+    function onRecurringTypeChange() {
+      ensureFinanceSchema();
+      const type = document.getElementById('rec-type')?.value || 'expense';
+      const cats = type === 'income' ? appData.financeConfig.incomeCategories : appData.financeConfig.expenseCategories;
+      const sel = document.getElementById('rec-cat');
+      if (sel) sel.innerHTML = cats.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+    }
+
+    function addRecurringItem() {
+      const amount = parseInt(document.getElementById('rec-amount').value, 10);
+      if (!amount || amount <= 0) return alert('有効な金額を入力してください');
+      const day = Math.min(31, Math.max(1, parseInt(document.getElementById('rec-day').value, 10) || 1));
+      appData.financeConfig.recurringItems.push({
+        id: 'rec_' + Date.now(),
+        type: document.getElementById('rec-type').value,
+        amount,
+        category: document.getElementById('rec-cat').value,
+        paymentMethod: document.getElementById('rec-pm').value,
+        dayOfMonth: day,
+        memo: document.getElementById('rec-memo').value.trim(),
+        enabled: true
+      });
+      saveAppData();
+      openRecurringModal();
+      renderCurrentView();
+    }
+
+    function toggleRecurringItem(id) {
+      const r = appData.financeConfig.recurringItems.find(x => x.id === id);
+      if (r) {
+        r.enabled = r.enabled === false;
+        saveAppData();
+        openRecurringModal();
+        renderCurrentView();
+      }
+    }
+
+    function deleteRecurringItem(id) {
+      appData.financeConfig.recurringItems = appData.financeConfig.recurringItems.filter(x => x.id !== id);
+      saveAppData();
+      openRecurringModal();
+      renderCurrentView();
+    }
+
+    function applyRecurringToMonth(ym) {
+      ensureFinanceSchema();
+      const targetMonth = ym || getCurrentMonthStr();
+      const maxDay = getDaysInMonth(targetMonth);
+      let added = 0;
+      appData.financeConfig.recurringItems.forEach(r => {
+        if (r.enabled === false) return;
+        const exists = appData.finance.some(f => f.recurringId === r.id && (f.date || '').startsWith(targetMonth));
+        if (exists) return;
+        const d = String(Math.min(Number(r.dayOfMonth) || 1, maxDay)).padStart(2, '0');
+        appData.finance.unshift({
+          id: 'f_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          type: r.type,
+          amount: Number(r.amount) || 0,
+          category: r.category,
+          paymentMethod: r.paymentMethod || '口座振替',
+          date: `${targetMonth}-${d}`,
+          memo: r.memo || r.category,
+          isFixed: true,
+          recurringId: r.id
+        });
+        added++;
+      });
+      if (added > 0) {
+        saveAppData();
+        renderCurrentView();
+        alert(`${formatMonthLabel(targetMonth)} に ${added} 件の定期項目を計上しました。`);
+      } else {
+        alert(`${formatMonthLabel(targetMonth)} はすでに計上済みです。`);
+      }
+    }
+
+    // 予算・カテゴリー・支払方法設定モーダル
+    function openFinanceSettingsModal() {
+      ensureFinanceSchema();
+      const fc = appData.financeConfig;
+      const m = document.getElementById('modal-container');
+      m.innerHTML = `
+        <div class="bg-hub-card border border-hub-border rounded-2xl p-5 sm:p-6 max-w-2xl w-full shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+          <div class="flex items-center justify-between pb-3 border-b border-hub-border">
+            <h3 class="font-bold text-white text-base flex items-center gap-2"><i class="fa-solid fa-sliders text-indigo-400"></i> 予算・カテゴリー設定</h3>
+            <button onclick="closeModal()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+          <div class="space-y-4 text-xs">
+            <div class="p-3.5 rounded-xl bg-hub-sidebar border border-hub-border space-y-3">
+              <div>
+                <label class="block font-bold text-slate-200 mb-1">月間総支出予算 (円)</label>
+                <input type="number" inputmode="numeric" id="fcfg-monthly-budget" value="${fc.monthlyBudget || ''}" placeholder="例: 150000（未設定は0または空欄）" class="w-full px-3 py-2 bg-slate-900 border border-hub-border rounded-xl text-slate-100 font-bold">
+              </div>
+              <div>
+                <div class="font-bold text-slate-200 mb-2">カテゴリー別の月間予算 (任意)</div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
+                  ${fc.expenseCategories.map(c => `
+                    <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-900/70 border border-hub-border">
+                      <span class="text-slate-300 truncate">${escapeHtml(c)}</span>
+                      <input type="number" inputmode="numeric" data-budget-cat="${escapeHtml(c)}" value="${(fc.categoryBudgets && fc.categoryBudgets[c]) || ''}" placeholder="未設定" class="w-24 px-2 py-1 bg-hub-sidebar border border-hub-border rounded-lg text-right text-slate-100">
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div class="p-3 rounded-xl bg-hub-sidebar border border-hub-border space-y-2">
+                <div class="font-bold text-rose-300">支出カテゴリー</div>
+                <div class="flex gap-1">
+                  <input type="text" id="fcfg-add-exp-cat" placeholder="追加..." class="flex-1 min-w-0 px-2 py-1.5 bg-slate-900 border border-hub-border rounded-lg text-slate-100">
+                  <button onclick="addFinanceConfigTag('expenseCategories', 'fcfg-add-exp-cat')" class="px-2.5 py-1.5 rounded-lg bg-rose-600 text-white font-bold">+</button>
+                </div>
+                <div class="flex flex-wrap gap-1 max-h-32 overflow-y-auto">
+                  ${fc.expenseCategories.map(c => `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 border border-hub-border text-slate-300">${escapeHtml(c)}<button type="button" data-val="${escapeHtml(c)}" onclick="removeFinanceConfigTag('expenseCategories', this.dataset.val)" class="text-slate-500 hover:text-rose-400">×</button></span>`).join('')}
+                </div>
+              </div>
+              <div class="p-3 rounded-xl bg-hub-sidebar border border-hub-border space-y-2">
+                <div class="font-bold text-emerald-300">収入カテゴリー</div>
+                <div class="flex gap-1">
+                  <input type="text" id="fcfg-add-inc-cat" placeholder="追加..." class="flex-1 min-w-0 px-2 py-1.5 bg-slate-900 border border-hub-border rounded-lg text-slate-100">
+                  <button onclick="addFinanceConfigTag('incomeCategories', 'fcfg-add-inc-cat')" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white font-bold">+</button>
+                </div>
+                <div class="flex flex-wrap gap-1 max-h-32 overflow-y-auto">
+                  ${fc.incomeCategories.map(c => `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 border border-hub-border text-slate-300">${escapeHtml(c)}<button type="button" data-val="${escapeHtml(c)}" onclick="removeFinanceConfigTag('incomeCategories', this.dataset.val)" class="text-slate-500 hover:text-rose-400">×</button></span>`).join('')}
+                </div>
+              </div>
+              <div class="p-3 rounded-xl bg-hub-sidebar border border-hub-border space-y-2">
+                <div class="font-bold text-indigo-300">支払い方法</div>
+                <div class="flex gap-1">
+                  <input type="text" id="fcfg-add-pm" placeholder="追加..." class="flex-1 min-w-0 px-2 py-1.5 bg-slate-900 border border-hub-border rounded-lg text-slate-100">
+                  <button onclick="addFinanceConfigTag('paymentMethods', 'fcfg-add-pm')" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 text-white font-bold">+</button>
+                </div>
+                <div class="flex flex-wrap gap-1 max-h-32 overflow-y-auto">
+                  ${fc.paymentMethods.map(c => `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 border border-hub-border text-slate-300">${escapeHtml(c)}<button type="button" data-val="${escapeHtml(c)}" onclick="removeFinanceConfigTag('paymentMethods', this.dataset.val)" class="text-slate-500 hover:text-rose-400">×</button></span>`).join('')}
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="pt-3 border-t border-hub-border flex justify-end gap-2">
+            <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs">閉じる</button>
+            <button onclick="saveFinanceSettings()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs">予算を保存</button>
+          </div>
         </div>
       `;
       m.classList.remove('hidden');
     }
-    function submitFinance() {
-      const amount = parseInt(document.getElementById('fin-amount').value, 10);
-      if (!amount || amount <= 0) return alert('有効な金額を入力してください');
-      appData.finance.unshift({ id: 'f_' + Date.now(), type: document.querySelector('input[name="fin-type"]:checked').value, amount, category: document.getElementById('fin-cat').value, date: document.getElementById('fin-date').value, memo: document.getElementById('fin-memo').value.trim() });
-      saveAppData(); closeModal(); renderCurrentView();
+
+    function readFinanceBudgetsFromModal() {
+      const mb = parseInt(document.getElementById('fcfg-monthly-budget')?.value, 10) || 0;
+      appData.financeConfig.monthlyBudget = Math.max(0, mb);
+      const cb = {};
+      document.querySelectorAll('[data-budget-cat]').forEach(el => {
+        const val = parseInt(el.value, 10);
+        if (val > 0) cb[el.dataset.budgetCat] = val;
+      });
+      appData.financeConfig.categoryBudgets = cb;
     }
-    function deleteFinance(id) { appData.finance = appData.finance.filter(x => x.id !== id); saveAppData(); renderCurrentView(); }
+
+    function addFinanceConfigTag(listKey, inputId) {
+      readFinanceBudgetsFromModal();
+      const val = (document.getElementById(inputId)?.value || '').trim();
+      if (!val) return;
+      if (!appData.financeConfig[listKey].includes(val)) {
+        appData.financeConfig[listKey].push(val);
+        saveAppData();
+      }
+      openFinanceSettingsModal();
+    }
+
+    function removeFinanceConfigTag(listKey, val) {
+      readFinanceBudgetsFromModal();
+      if (appData.financeConfig[listKey].length <= 1) return alert('最低1つは残してください');
+      appData.financeConfig[listKey] = appData.financeConfig[listKey].filter(x => x !== val);
+      saveAppData();
+      openFinanceSettingsModal();
+    }
+
+    function saveFinanceSettings() {
+      readFinanceBudgetsFromModal();
+      saveAppData();
+      closeModal();
+      renderCurrentView();
+    }
+
+    function exportFinanceCsv() {
+      const periodItems = getFinancePeriodItems();
+      const items = getFilteredFinanceItems(periodItems);
+      if (items.length === 0) return alert('出力する取引データがありません');
+      const csvCell = (v) => `"${String(v === null || v === undefined ? '' : v).replace(/"/g, '""')}"`;
+      const header = ['日付', '種別', 'カテゴリー', '支払い方法', '金額', 'メモ', '固定費'].map(csvCell).join(',');
+      const rows = items.map(f => [
+        f.date || '',
+        f.type === 'income' ? '収入' : '支出',
+        f.category || '',
+        f.paymentMethod || '',
+        Number(f.amount) || 0,
+        f.memo || '',
+        f.isFixed ? '固定' : ''
+      ].map(csvCell).join(','));
+      const csv = '\uFEFF' + [header, ...rows].join('\r\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const suffix = financeViewState.showAll ? 'ALL' : (financeViewState.month || getCurrentMonthStr());
+      a.download = `LifeHub_Finance_${suffix}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
 
     function openDiaryModal() {
       const m = document.getElementById('modal-container');
@@ -3055,6 +4030,7 @@
           const parsed = JSON.parse(e.target.result);
           if (confirm('現在のデータを上書きして復元しますか？')) {
             appData = { ...getEmptyData(), ...parsed };
+            ensureFinanceSchema();
             saveAppData(); alert('復元しました'); renderCurrentView();
           }
         } catch (err) { alert('不正なJSONファイルです'); }
@@ -3114,6 +4090,9 @@
       } else if (quick === 'workout') {
         navigateTab('health');
         openWorkoutAddModal();
+      } else if (quick === 'finance') {
+        navigateTab('finance');
+        openFinanceModal();
       }
 
       if (isSyncConfigured()) {
