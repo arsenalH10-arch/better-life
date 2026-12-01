@@ -563,6 +563,8 @@
     const GIST_FILENAME = 'lifehub_data.json';
     let cloudPushTimer = null;
     let cloudSyncState = 'idle'; // 'idle' | 'syncing' | 'synced' | 'error' | 'unconfigured'
+    let cloudSyncDetail = '';
+    let cloudSyncErrorHint = '';
 
     function getSyncConfig() {
       try {
@@ -582,9 +584,71 @@
       return !!(cfg.token && cfg.gistId);
     }
 
-    function updateSyncStatusUI(state, detail) {
+    function extractTokenValue(raw) {
+      const s = String(raw || '').trim();
+      if (!s) return { ok: false, error: 'GitHub トークンを入力してください' };
+      const m = s.match(/(ghp_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|gho_[A-Za-z0-9_]+|ghu_[A-Za-z0-9_]+|ghs_[A-Za-z0-9_]+)/);
+      const cleaned = m ? m[1] : s.replace(/\s+/g, '');
+      if (!cleaned) return { ok: false, error: 'GitHub トークンを入力してください' };
+      if (/[^\x21-\x7E]/.test(cleaned)) {
+        return { ok: false, error: 'トークンに無効な文字（全角文字や日本語ラベル等）が含まれています。ghp_... または github_pat_... の部分のみを貼り付けてください。' };
+      }
+      return { ok: true, value: cleaned };
+    }
+
+    function extractGistIdValue(raw) {
+      const s = String(raw || '').trim();
+      if (!s) return { ok: true, value: '' };
+      const urlMatch = s.match(/gist\.github\.com\/(?:[^\/]+\/)?([a-fA-F0-9]{16,})/);
+      const apiMatch = s.match(/api\.github\.com\/gists\/([a-fA-F0-9]{16,})/);
+      const labelMatch = s.match(/(?:gist\s*id\s*[:：]\s*)([a-fA-F0-9]{16,})/i);
+      const plainHex = s.match(/\b([a-fA-F0-9]{20,})\b/);
+      const cleaned = (urlMatch && urlMatch[1]) || (apiMatch && apiMatch[1]) || (labelMatch && labelMatch[1]) || (plainHex && plainHex[1]) || s.replace(/\s+/g, '');
+      if (/[^\x21-\x7E]/.test(cleaned)) {
+        return { ok: false, error: 'Gist ID の形式が正しくありません。英数字の ID のみを入力するか、新規作成する場合は空欄にしてください。' };
+      }
+      return { ok: true, value: cleaned };
+    }
+
+    async function diagnoseGitHubSyncError(res, action) {
+      const scopes = res.headers.get('X-OAuth-Scopes');
+      let apiMsg = '';
+      try {
+        const body = await res.json();
+        if (body && body.message) apiMsg = body.message;
+      } catch (e) {}
+
+      if (res.status === 401) {
+        return {
+          detail: `認証エラー (HTTP 401${apiMsg ? ': ' + apiMsg : ''})`,
+          hint: 'トークンが無効・削除済み・期限切れ、または入力ミスです。GitHub で gist 権限付きトークン（ghp_...）を確認・再発行して貼り付けてください。'
+        };
+      }
+      if (res.status === 403 || res.status === 404) {
+        if (scopes !== null && !scopes.split(',').map(x => x.trim()).includes('gist')) {
+          return {
+            detail: `権限不足 (HTTP ${res.status})`,
+            hint: `トークンに gist 権限がありません（現在の権限: ${scopes || 'なし'}）。GitHub の Tokens (classic) で "gist" にチェックを入れてトークンを発行してください。`
+          };
+        }
+        return {
+          detail: `${action}失敗 (HTTP ${res.status}${apiMsg ? ': ' + apiMsg : ''})`,
+          hint: 'Gist ID が誤っている（別アカウントまたは削除済み）か、トークンに Gist の書き込み権限（gist）がありません。'
+        };
+      }
+      return {
+        detail: `${action}失敗 (HTTP ${res.status}${apiMsg ? ': ' + apiMsg : ''})`,
+        hint: 'ネットワーク環境や GitHub の接続状態を確認して再度お試しください。'
+      };
+    }
+
+    function updateSyncStatusUI(state, detail, hint) {
       if (state) cloudSyncState = state;
       else cloudSyncState = isSyncConfigured() ? (cloudSyncState === 'unconfigured' ? 'idle' : cloudSyncState) : 'unconfigured';
+
+      if (detail !== undefined) cloudSyncDetail = detail;
+      if (hint !== undefined) cloudSyncErrorHint = hint;
+      else if (cloudSyncState !== 'error') cloudSyncErrorHint = '';
 
       const icon = document.getElementById('cloud-sync-icon');
       const label = document.getElementById('cloud-sync-label');
@@ -596,7 +660,7 @@
           icon.className = 'fa-solid fa-rotate fa-spin text-blue-400';
           label.textContent = '同期中...';
         } else if (cloudSyncState === 'synced') {
-          icon.className = 'fa-solid fa-cloud-check text-emerald-400';
+          icon.className = 'fa-solid fa-circle-check text-emerald-400';
           label.textContent = '同期済み';
         } else if (cloudSyncState === 'error') {
           icon.className = 'fa-solid fa-triangle-exclamation text-rose-400';
@@ -606,12 +670,44 @@
           label.textContent = '同期待機';
         }
       }
+
       const settingsStatus = document.getElementById('settings-sync-status');
-      if (settingsStatus && detail) settingsStatus.textContent = detail;
+      if (settingsStatus) {
+        if (cloudSyncState === 'error') {
+          settingsStatus.className = 'text-[11px] px-2.5 py-1 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30';
+          settingsStatus.textContent = cloudSyncDetail || '同期エラー';
+        } else if (cloudSyncState === 'synced') {
+          settingsStatus.className = 'text-[11px] px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+          settingsStatus.textContent = cloudSyncDetail || '同期済み';
+        } else if (cloudSyncState === 'syncing') {
+          settingsStatus.className = 'text-[11px] px-2.5 py-1 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30';
+          settingsStatus.textContent = cloudSyncDetail || '同期中...';
+        } else if (isSyncConfigured()) {
+          settingsStatus.className = 'text-[11px] px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+          settingsStatus.textContent = cloudSyncDetail || '設定済み';
+        } else {
+          settingsStatus.className = 'text-[11px] px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 border border-hub-border';
+          settingsStatus.textContent = '未設定';
+        }
+      }
+
+      const errBox = document.getElementById('settings-sync-error-box');
+      if (errBox) {
+        if (cloudSyncState === 'error' && (cloudSyncDetail || cloudSyncErrorHint)) {
+          errBox.classList.remove('hidden');
+          errBox.innerHTML = `
+            <div class="font-bold text-rose-300 flex items-center gap-1.5"><i class="fa-solid fa-circle-exclamation"></i> ${escapeHtml(cloudSyncDetail || '同期エラー')}</div>
+            ${cloudSyncErrorHint ? `<div class="text-rose-200/90 mt-1 leading-relaxed">${escapeHtml(cloudSyncErrorHint)}</div>` : ''}
+          `;
+        } else {
+          errBox.classList.add('hidden');
+          errBox.innerHTML = '';
+        }
+      }
     }
 
     function handleHeaderSyncClick() {
-      if (!isSyncConfigured()) {
+      if (!isSyncConfigured() || cloudSyncState === 'error') {
         navigateTab('settings');
       } else {
         syncWithCloud(true);
@@ -629,7 +725,7 @@
     async function pushToCloud() {
       const cfg = getSyncConfig();
       if (!cfg.token || !cfg.gistId) return false;
-      updateSyncStatusUI('syncing');
+      updateSyncStatusUI('syncing', 'アップロード中...', '');
       try {
         const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(cfg.gistId)}`, {
           method: 'PATCH',
@@ -646,14 +742,18 @@
             }
           })
         });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok) {
+          const diag = await diagnoseGitHubSyncError(res, 'アップロード');
+          updateSyncStatusUI('error', diag.detail, diag.hint);
+          return false;
+        }
         cfg.lastSyncedAt = Date.now();
         localStorage.setItem(SYNC_CONFIG_KEY, JSON.stringify(cfg));
-        updateSyncStatusUI('synced', `最終同期: ${new Date().toLocaleTimeString('ja-JP')}`);
+        updateSyncStatusUI('synced', `最終同期: ${new Date().toLocaleTimeString('ja-JP')}`, '');
         return true;
       } catch (err) {
         console.error('Cloud push failed:', err);
-        updateSyncStatusUI('error', `同期失敗: ${err.message}`);
+        updateSyncStatusUI('error', `通信エラー: ${err.message}`, 'インターネット接続を確認してください。');
         return false;
       }
     }
@@ -661,10 +761,10 @@
     async function syncWithCloud(manual = false) {
       const cfg = getSyncConfig();
       if (!cfg.token || !cfg.gistId) {
-        updateSyncStatusUI('unconfigured');
-        return;
+        updateSyncStatusUI('unconfigured', '未設定', '');
+        return false;
       }
-      updateSyncStatusUI('syncing');
+      updateSyncStatusUI('syncing', '同期中...', '');
       try {
         const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(cfg.gistId)}`, {
           headers: {
@@ -673,14 +773,23 @@
           },
           cache: 'no-store'
         });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok) {
+          const diag = await diagnoseGitHubSyncError(res, '同期取得');
+          updateSyncStatusUI('error', diag.detail, diag.hint);
+          return false;
+        }
         const gist = await res.json();
         const file = gist.files && gist.files[GIST_FILENAME];
-        if (!file || !file.content) {
-          await pushToCloud();
-          return;
+        if (!file || (!file.content && !file.raw_url)) {
+          return await pushToCloud();
         }
-        const remoteData = JSON.parse(file.content);
+        let contentStr = file.content;
+        if ((file.truncated || !contentStr) && file.raw_url) {
+          const rawRes = await fetch(file.raw_url, { cache: 'no-store' });
+          if (!rawRes.ok) throw new Error(`Gist本体取得失敗 (HTTP ${rawRes.status})`);
+          contentStr = await rawRes.text();
+        }
+        const remoteData = JSON.parse(contentStr);
         const remoteTs = Number(remoteData._updatedAt) || 0;
         const localTs = Number(appData._updatedAt) || 0;
 
@@ -690,25 +799,41 @@
           localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
           updateGlobalBadges();
           renderCurrentView();
-          updateSyncStatusUI('synced', `クラウドから最新を取得 (${new Date().toLocaleTimeString('ja-JP')})`);
+          updateSyncStatusUI('synced', `クラウドから最新を取得 (${new Date().toLocaleTimeString('ja-JP')})`, '');
         } else if (localTs > remoteTs) {
-          await pushToCloud();
+          const pushed = await pushToCloud();
+          if (!pushed) return false;
         } else {
-          updateSyncStatusUI('synced', `最新状態です (${new Date().toLocaleTimeString('ja-JP')})`);
+          updateSyncStatusUI('synced', `最新状態です (${new Date().toLocaleTimeString('ja-JP')})`, '');
         }
         if (manual && currentTab === 'settings') renderCurrentView();
+        return true;
       } catch (err) {
         console.error('Cloud sync failed:', err);
-        updateSyncStatusUI('error', `同期失敗: ${err.message}`);
+        updateSyncStatusUI('error', `同期失敗: ${err.message}`, 'インターネット接続、またはトークン/Gist IDの形式を確認してください。');
+        return false;
       }
     }
 
     async function setupOrSaveCloudSync() {
-      const token = (document.getElementById('cfg-sync-token')?.value || '').trim();
-      let gistId = (document.getElementById('cfg-sync-gist-id')?.value || '').trim();
-      if (!token) return alert('GitHub トークンを入力してください');
+      const tokenCheck = extractTokenValue(document.getElementById('cfg-sync-token')?.value);
+      if (!tokenCheck.ok) {
+        updateSyncStatusUI('error', '入力エラー', tokenCheck.error);
+        return alert(tokenCheck.error);
+      }
+      const gistCheck = extractGistIdValue(document.getElementById('cfg-sync-gist-id')?.value);
+      if (!gistCheck.ok) {
+        updateSyncStatusUI('error', '入力エラー', gistCheck.error);
+        return alert(gistCheck.error);
+      }
+      const token = tokenCheck.value;
+      let gistId = gistCheck.value;
+      const tokenInput = document.getElementById('cfg-sync-token');
+      const gistInput = document.getElementById('cfg-sync-gist-id');
+      if (tokenInput) tokenInput.value = token;
+      if (gistInput) gistInput.value = gistId;
 
-      updateSyncStatusUI('syncing', '接続確認中...');
+      updateSyncStatusUI('syncing', '接続確認中...', '');
       try {
         if (!gistId) {
           const res = await fetch('https://api.github.com/gists', {
@@ -728,16 +853,24 @@
               }
             })
           });
-          if (!res.ok) throw new Error(`Gist作成失敗 (HTTP ${res.status})`);
+          if (!res.ok) {
+            const diag = await diagnoseGitHubSyncError(res, 'Gist作成');
+            updateSyncStatusUI('error', diag.detail, diag.hint);
+            return alert(`${diag.detail}\n\n${diag.hint}`);
+          }
           const created = await res.json();
           gistId = created.id;
         }
         saveSyncConfig({ token, gistId, lastSyncedAt: Date.now() });
-        await syncWithCloud(true);
-        alert('クラウド同期を設定しました！');
-        renderCurrentView();
+        const ok = await syncWithCloud(true);
+        if (ok) {
+          alert('クラウド同期を設定しました！');
+          renderCurrentView();
+        } else {
+          alert(`同期設定の接続確認に失敗しました。\n${cloudSyncDetail}\n\n${cloudSyncErrorHint}`);
+        }
       } catch (err) {
-        updateSyncStatusUI('error', `設定エラー: ${err.message}`);
+        updateSyncStatusUI('error', `設定エラー: ${err.message}`, 'トークンに余計な文字が含まれていないか、通信環境を確認してください。');
         alert('同期設定に失敗しました: ' + err.message);
       }
     }
@@ -746,8 +879,31 @@
       if (!confirm('この端末のクラウド同期設定を解除しますか？（データ自体は消えません）')) return;
       localStorage.removeItem(SYNC_CONFIG_KEY);
       cloudSyncState = 'unconfigured';
-      updateSyncStatusUI('unconfigured', '未設定');
+      cloudSyncDetail = '';
+      cloudSyncErrorHint = '';
+      updateSyncStatusUI('unconfigured', '未設定', '');
       renderCurrentView();
+    }
+
+    function toggleSyncTokenVisibility() {
+      const inp = document.getElementById('cfg-sync-token');
+      const icon = document.getElementById('cfg-sync-token-eye');
+      if (!inp) return;
+      const show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      if (icon) icon.className = show ? 'fa-solid fa-eye-slash' : 'fa-solid fa-eye';
+    }
+
+    function copySyncField(field) {
+      const cfg = getSyncConfig();
+      const val = field === 'token' ? (document.getElementById('cfg-sync-token')?.value || cfg.token || '').trim() : (document.getElementById('cfg-sync-gist-id')?.value || cfg.gistId || '').trim();
+      if (!val) return alert('コピーする値がありません');
+      const label = field === 'token' ? 'GitHub トークン' : 'Gist ID';
+      navigator.clipboard?.writeText(val).then(() => {
+        alert(`${label} をコピーしました`);
+      }).catch(() => {
+        prompt(`${label} をコピーしてください:`, val);
+      });
     }
 
     function copySyncCredentials() {
@@ -2819,6 +2975,18 @@
     function renderSettingsView(container) {
       const syncCfg = getSyncConfig();
       const syncConfigured = isSyncConfigured();
+      const isErr = cloudSyncState === 'error';
+      const badgeCls = isErr
+        ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+        : syncConfigured
+          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+          : 'bg-slate-800 text-slate-400 border border-hub-border';
+      const badgeLabel = isErr
+        ? (cloudSyncDetail || '同期エラー')
+        : syncConfigured
+          ? (cloudSyncDetail || '設定済み')
+          : '未設定';
+
       container.innerHTML = `
         <div class="space-y-6 max-w-4xl">
           <div>
@@ -2826,21 +2994,31 @@
           </div>
 
           <div class="bg-hub-card border border-hub-border rounded-2xl p-5 shadow-lg space-y-4">
-            <div class="flex items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
               <h3 class="font-bold text-white text-base flex items-center gap-2"><i class="fa-solid fa-cloud text-cyan-400"></i> クラウド自動同期（スマホ連携・GitHub Gist）</h3>
-              <span id="settings-sync-status" class="text-[11px] px-2.5 py-1 rounded-full ${syncConfigured ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-slate-800 text-slate-400 border border-hub-border'}">${syncConfigured ? '設定済み' : '未設定'}</span>
+              <span id="settings-sync-status" class="text-[11px] px-2.5 py-1 rounded-full ${badgeCls}">${escapeHtml(badgeLabel)}</span>
+            </div>
+            <div id="settings-sync-error-box" class="${isErr && (cloudSyncDetail || cloudSyncErrorHint) ? '' : 'hidden'} p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs">
+              ${isErr ? `<div class="font-bold text-rose-300 flex items-center gap-1.5"><i class="fa-solid fa-circle-exclamation"></i> ${escapeHtml(cloudSyncDetail || '同期エラー')}</div>${cloudSyncErrorHint ? `<div class="text-rose-200/90 mt-1 leading-relaxed">${escapeHtml(cloudSyncErrorHint)}</div>` : ''}` : ''}
             </div>
             <p class="text-xs text-slate-400 leading-relaxed">
-              GitHub のプライベート Gist を使って PC とスマホのデータを自動同期します。最初の端末では「GitHub トークン」のみ入力して保存すると Gist ID が自動作成されます。2台目（スマホ）では同じトークンと Gist ID を入力してください。
+              GitHub のプライベート Gist を使って PC とスマホのデータを自動同期します。最初の端末では「GitHub トークン（<code class="text-cyan-300">gist</code> 権限）」のみ入力して保存すると Gist ID が自動作成されます。2台目（スマホ）では同じトークンと Gist ID を入力してください。
             </p>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
               <div>
                 <label class="block text-slate-400 mb-1">GitHub トークン（<code class="text-cyan-300">gist</code> 権限）</label>
-                <input type="password" id="cfg-sync-token" value="${escapeHtml(syncCfg.token || '')}" placeholder="ghp_... または github_pat_..." class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100">
+                <div class="flex gap-1.5">
+                  <input type="password" id="cfg-sync-token" value="${escapeHtml(syncCfg.token || '')}" placeholder="ghp_... または github_pat_..." class="flex-1 min-w-0 px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100">
+                  <button type="button" onclick="toggleSyncTokenVisibility()" title="表示/非表示" class="px-2.5 py-2 rounded-xl bg-hub-sidebar border border-hub-border text-slate-300 hover:text-white"><i id="cfg-sync-token-eye" class="fa-solid fa-eye"></i></button>
+                  <button type="button" onclick="copySyncField('token')" title="トークンをコピー" class="px-2.5 py-2 rounded-xl bg-hub-sidebar border border-hub-border text-slate-300 hover:text-cyan-300"><i class="fa-regular fa-copy"></i></button>
+                </div>
               </div>
               <div>
                 <label class="block text-slate-400 mb-1">Gist ID（初回は空欄でOK）</label>
-                <input type="text" id="cfg-sync-gist-id" value="${escapeHtml(syncCfg.gistId || '')}" placeholder="自動作成（2台目はコピーして入力）" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100">
+                <div class="flex gap-1.5">
+                  <input type="text" id="cfg-sync-gist-id" value="${escapeHtml(syncCfg.gistId || '')}" placeholder="自動作成（2台目はコピーして入力）" class="flex-1 min-w-0 px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100">
+                  <button type="button" onclick="copySyncField('gistId')" title="Gist IDをコピー" class="px-2.5 py-2 rounded-xl bg-hub-sidebar border border-hub-border text-slate-300 hover:text-cyan-300"><i class="fa-regular fa-copy"></i></button>
+                </div>
               </div>
             </div>
             <div class="flex flex-wrap gap-2">
