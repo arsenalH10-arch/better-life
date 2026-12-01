@@ -1,0 +1,3137 @@
+<!DOCTYPE html>
+<html lang="ja" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#0b1329">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="manifest.json">
+  <title>LifeHub - 統合パーソナル管理システム</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            hub: {
+              bg: '#0b1329',
+              sidebar: '#0d1733',
+              card: '#131e3d',
+              cardHover: '#18264e',
+              border: 'rgba(255, 255, 255, 0.08)',
+              accent: '#3b82f6',
+              cyan: '#06b6d4',
+              emerald: '#10b981',
+              amber: '#f59e0b',
+              purple: '#8b5cf6',
+              rose: '#f43f5e'
+            }
+          },
+          fontFamily: {
+            sans: ['"Inter"', '"Noto Sans JP"', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- Font Awesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <!-- Canvas Confetti -->
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.2/dist/confetti.browser.min.js"></script>
+
+  <style>
+    body {
+      background-color: #0b1329;
+      color: #f1f5f9;
+      font-family: 'Inter', 'Noto Sans JP', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    input, textarea, select {
+      user-select: auto;
+    }
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: rgba(11, 19, 41, 0.5); }
+    ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.15); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.25); }
+    .custom-scroll { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.15) transparent; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .view-animate { animation: fadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col md:flex-row overflow-x-hidden">
+
+  <!-- ===============================
+       左サイドバー (PC/タブレット用)
+  ================================ -->
+  <aside id="main-sidebar" class="hidden md:flex flex-col w-64 shrink-0 bg-hub-sidebar border-r border-hub-border h-screen sticky top-0 z-40 select-none">
+    <div class="h-16 flex items-center px-5 border-b border-hub-border gap-3">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 via-indigo-500 to-cyan-400 flex items-center justify-center text-white shadow-lg shadow-blue-500/20">
+        <i class="fa-solid fa-shapes text-lg"></i>
+      </div>
+      <h1 class="text-lg font-bold tracking-tight text-white">LifeHub</h1>
+    </div>
+
+    <nav class="flex-1 overflow-y-auto px-3 py-4 space-y-1 custom-scroll" id="sidebar-nav">
+      <button onclick="navigateTab('home')" data-tab="home" class="nav-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:text-white hover:bg-hub-card transition-all">
+        <i class="fa-solid fa-house w-5 text-center text-slate-400"></i>
+        <span>ホーム</span>
+      </button>
+
+      <button onclick="navigateTab('habits')" data-tab="habits" class="nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:text-white hover:bg-hub-card transition-all">
+        <div class="flex items-center gap-3">
+          <i class="fa-solid fa-fire w-5 text-center text-emerald-400"></i>
+          <span>習慣</span>
+        </div>
+        <span id="badge-habits-streak" class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400">0/0</span>
+      </button>
+
+      <button onclick="navigateTab('goals')" data-tab="goals" class="nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:text-white hover:bg-hub-card transition-all">
+        <div class="flex items-center gap-3">
+          <i class="fa-solid fa-compass w-5 text-center text-indigo-400"></i>
+          <span>目標</span>
+        </div>
+        <span id="badge-goals-count" class="text-[10px] font-semibold text-slate-400">0</span>
+      </button>
+
+      <button onclick="navigateTab('tasks')" data-tab="tasks" class="nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:text-white hover:bg-hub-card transition-all">
+        <div class="flex items-center gap-3">
+          <i class="fa-solid fa-list-check w-5 text-center text-cyan-400"></i>
+          <span>ToDo</span>
+        </div>
+        <span id="badge-tasks-count" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300">0</span>
+      </button>
+
+      <button onclick="openGoogleCalendar()" class="nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:text-white hover:bg-hub-card transition-all">
+        <div class="flex items-center gap-3">
+          <i class="fa-solid fa-calendar-days w-5 text-center text-blue-400"></i>
+          <span>カレンダー</span>
+        </div>
+        <i class="fa-solid fa-arrow-up-right-from-square text-[10px] text-slate-400"></i>
+      </button>
+
+      <button onclick="navigateTab('health')" data-tab="health" class="nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:text-white hover:bg-hub-card transition-all">
+        <div class="flex items-center gap-3">
+          <i class="fa-solid fa-heart-pulse w-5 text-center text-rose-400"></i>
+          <span>健康・筋トレ</span>
+        </div>
+      </button>
+
+      <button onclick="navigateTab('finance')" data-tab="finance" class="nav-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:text-white hover:bg-hub-card transition-all">
+        <i class="fa-solid fa-wallet w-5 text-center text-amber-400"></i>
+        <span>家計簿</span>
+      </button>
+
+      <div class="pt-3 pb-1 border-t border-hub-border"></div>
+
+      <button onclick="navigateTab('settings')" data-tab="settings" class="nav-item w-full flex items-center gap-3 px-3.5 py-2 rounded-xl text-sm font-medium text-slate-300 hover:text-white hover:bg-hub-card transition-all">
+        <i class="fa-solid fa-gear w-5 text-center text-slate-400"></i>
+        <span>設定</span>
+      </button>
+    </nav>
+
+    <div class="p-3.5 border-t border-hub-border bg-slate-900/40">
+      <div class="flex items-center justify-between text-xs text-slate-400">
+        <span class="flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          自動保存 ON
+        </span>
+        <button onclick="exportAllData()" title="バックアップ" class="hover:text-white p-1">
+          <i class="fa-solid fa-download"></i>
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ===============================
+       メインコンテンツ領域
+  ================================ -->
+  <div class="flex-1 flex flex-col min-h-screen overflow-x-hidden pb-24 md:pb-6">
+
+    <!-- グローバルヘッダー -->
+    <header class="sticky top-0 z-30 bg-hub-bg/85 backdrop-blur-md border-b border-hub-border px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 md:hidden">
+        <button onclick="toggleMobileDrawer()" class="w-9 h-9 rounded-xl bg-hub-card border border-hub-border flex items-center justify-center text-slate-300">
+          <i class="fa-solid fa-bars text-sm"></i>
+        </button>
+        <span class="font-bold text-white tracking-tight flex items-center gap-1.5">
+          <i class="fa-solid fa-shapes text-blue-400"></i> LifeHub
+        </span>
+      </div>
+
+      <!-- 横断検索バー -->
+      <div class="flex-1 max-w-xl relative hidden sm:block">
+        <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+        <input 
+          type="text" 
+          id="global-search-input" 
+          oninput="handleGlobalSearch(this.value)"
+          placeholder="検索..." 
+          class="w-full pl-9 pr-4 py-2 bg-hub-card/80 border border-hub-border rounded-xl text-xs sm:text-sm text-slate-200 placeholder-slate-400 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all"
+        >
+        <div id="search-results-dropdown" class="hidden absolute left-0 right-0 top-full mt-1 bg-hub-card border border-hub-border rounded-xl shadow-2xl z-50 max-h-80 overflow-y-auto p-2"></div>
+      </div>
+
+      <!-- 右側アクションボタングループ -->
+      <div class="flex items-center gap-2">
+        <button id="cloud-sync-btn" onclick="handleHeaderSyncClick()" title="クラウド同期" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-hub-card border border-hub-border hover:border-slate-500 text-xs text-slate-300 transition-all">
+          <i id="cloud-sync-icon" class="fa-solid fa-cloud text-slate-400"></i>
+          <span id="cloud-sync-label" class="hidden md:inline">未設定</span>
+        </button>
+        <div class="relative">
+          <button onclick="toggleQuickMenu()" id="btn-quick-add" class="flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-semibold text-xs sm:text-sm shadow-md shadow-blue-600/30 transition-all">
+            <i class="fa-solid fa-plus text-xs"></i>
+            <span class="hidden sm:inline">クイック記録</span>
+          </button>
+          
+          <div id="quick-add-menu" class="hidden absolute right-0 top-full mt-2 w-48 bg-hub-card border border-hub-border rounded-xl shadow-2xl py-1.5 z-50 text-xs">
+            <button onclick="openHabitModal(); closeQuickMenu();" class="w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-slate-200 hover:bg-hub-cardHover">
+              <i class="fa-solid fa-fire text-emerald-400 w-4"></i> 新しい習慣を追加
+            </button>
+            <button onclick="navigateTab('goals'); closeQuickMenu();" class="w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-slate-200 hover:bg-hub-cardHover">
+              <i class="fa-solid fa-compass text-indigo-400 w-4"></i> 目標を追加
+            </button>
+            <button onclick="openTaskModal(); closeQuickMenu();" class="w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-slate-200 hover:bg-hub-cardHover">
+              <i class="fa-solid fa-list-check text-cyan-400 w-4"></i> 新しいタスクを追加
+            </button>
+            <button onclick="openHealthModal(); closeQuickMenu();" class="w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-slate-200 hover:bg-hub-cardHover">
+              <i class="fa-solid fa-dumbbell text-rose-400 w-4"></i> 今日の健康・栄養記録
+            </button>
+            <button onclick="openWorkoutAddModal(); closeQuickMenu();" class="w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-slate-200 hover:bg-hub-cardHover">
+              <i class="fa-solid fa-weight-hanging text-rose-300 w-4"></i> 筋トレ種目を追加
+            </button>
+            <button onclick="openFinanceModal(); closeQuickMenu();" class="w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-slate-200 hover:bg-hub-cardHover">
+              <i class="fa-solid fa-coins text-amber-400 w-4"></i> 支出・収入を記録
+            </button>
+          </div>
+        </div>
+
+        <div class="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-hub-card border border-hub-border text-xs text-slate-300">
+          <i class="fa-regular fa-calendar text-blue-400"></i>
+          <span id="current-date-badge"></span>
+        </div>
+      </div>
+    </header>
+
+    <!-- メインコンテンツ表示エリア -->
+    <main class="flex-1 p-3 sm:p-6 max-w-7xl w-full mx-auto" id="main-content-view"></main>
+  </div>
+
+  <!-- ===============================
+       スマホ用ボトムナビゲーションバー
+  ================================ -->
+  <nav class="md:hidden fixed bottom-0 left-0 right-0 bg-hub-sidebar/95 backdrop-blur-lg border-t border-hub-border z-40 px-2 py-1 flex items-center justify-around">
+    <button onclick="navigateTab('home')" class="mobile-nav-btn flex flex-col items-center py-1.5 px-2 text-slate-400" data-tab="home">
+      <i class="fa-solid fa-house text-base"></i>
+      <span class="text-[10px] mt-0.5">ホーム</span>
+    </button>
+    <button onclick="navigateTab('habits')" class="mobile-nav-btn flex flex-col items-center py-1.5 px-2 text-slate-400" data-tab="habits">
+      <i class="fa-solid fa-fire text-base"></i>
+      <span class="text-[10px] mt-0.5">習慣</span>
+    </button>
+    <button onclick="toggleQuickMenu()" class="flex flex-col items-center justify-center -mt-5 w-12 h-12 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-500 text-white shadow-lg shadow-blue-500/40">
+      <i class="fa-solid fa-plus text-lg"></i>
+    </button>
+    <button onclick="navigateTab('goals')" class="mobile-nav-btn flex flex-col items-center py-1.5 px-2 text-slate-400" data-tab="goals">
+      <i class="fa-solid fa-compass text-base"></i>
+      <span class="text-[10px] mt-0.5">目標</span>
+    </button>
+    <button onclick="toggleMobileDrawer()" class="mobile-nav-btn flex flex-col items-center py-1.5 px-2 text-slate-400">
+      <i class="fa-solid fa-grip text-base"></i>
+      <span class="text-[10px] mt-0.5">メニュー</span>
+    </button>
+  </nav>
+
+  <!-- スマホ用その他メニュードロワー -->
+  <div id="mobile-drawer" class="hidden md:hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex flex-col justify-end" onclick="if(event.target===this) toggleMobileDrawer()">
+    <div class="bg-hub-sidebar border-t border-hub-border rounded-t-3xl p-5 max-h-[80vh] overflow-y-auto">
+      <div class="flex items-center justify-between pb-4 border-b border-hub-border">
+        <h3 class="font-bold text-white text-base">すべてのメニュー</h3>
+        <button onclick="toggleMobileDrawer()" class="p-1 text-slate-400 hover:text-white">
+          <i class="fa-solid fa-xmark text-lg"></i>
+        </button>
+      </div>
+      <div class="grid grid-cols-3 gap-3 py-4 text-center">
+        <button onclick="navigateTab('tasks'); toggleMobileDrawer();" class="p-3 rounded-2xl bg-hub-card border border-hub-border flex flex-col items-center gap-1.5">
+          <i class="fa-solid fa-list-check text-cyan-400 text-xl"></i>
+          <span class="text-xs text-slate-200">ToDoリスト</span>
+        </button>
+        <button onclick="openGoogleCalendar(); toggleMobileDrawer();" class="p-3 rounded-2xl bg-hub-card border border-hub-border flex flex-col items-center gap-1.5">
+          <i class="fa-solid fa-calendar-days text-blue-400 text-xl"></i>
+          <span class="text-xs text-slate-200">Googleカレンダー</span>
+        </button>
+        <button onclick="navigateTab('health'); toggleMobileDrawer();" class="p-3 rounded-2xl bg-hub-card border border-hub-border flex flex-col items-center gap-1.5">
+          <i class="fa-solid fa-heart-pulse text-rose-400 text-xl"></i>
+          <span class="text-xs text-slate-200">健康・筋トレ</span>
+        </button>
+        <button onclick="navigateTab('finance'); toggleMobileDrawer();" class="p-3 rounded-2xl bg-hub-card border border-hub-border flex flex-col items-center gap-1.5">
+          <i class="fa-solid fa-wallet text-amber-400 text-xl"></i>
+          <span class="text-xs text-slate-200">家計簿</span>
+        </button>
+        <button onclick="navigateTab('settings'); toggleMobileDrawer();" class="col-span-3 p-3 rounded-2xl bg-hub-card border border-hub-border flex items-center justify-center gap-2">
+          <i class="fa-solid fa-gear text-slate-400"></i>
+          <span class="text-xs text-slate-200">設定・データ管理</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===============================
+       モーダルコンテナ
+  ================================ -->
+  <div id="modal-container" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto" onclick="if(event.target===this) closeModal()"></div>
+
+  <!-- ===============================
+       JavaScript アプリケーション本体
+  ================================ -->
+  <script>
+    const STORAGE_KEY = 'lifehub_app_store_v2';
+    let currentTab = 'home';
+    let searchDebounceTimer = null;
+
+    // --- 習慣 (HabitPulse準拠) ステート ---
+    let habitState = {
+      selectedDate: getTodayStr(),
+      subTab: 'daily', // daily | calendar | analytics | archived
+      statusFilter: 'all', // all | none | success | failed | skip
+      timeFilter: 'all',
+      catFilter: 'all',
+      search: '',
+      calYear: new Date().getFullYear(),
+      calMonth: new Date().getMonth(),
+      trendRange: 14,
+      notesStatusFilter: 'all',
+      notesSearch: ''
+    };
+
+    // --- 目標 (Horizon準拠) ステート ---
+    const HORIZONS = [
+      { id: 'today', label: '今日', title: '今日の目標', subtitle: '今日やり切ること', icon: 'fa-sun', color: 'indigo', textClass: 'text-indigo-400', bgClass: 'bg-indigo-500' },
+      { id: 'week', label: '今週', title: '今週の目標', subtitle: '今週のマイルストーン', icon: 'fa-calendar-week', color: 'sky', textClass: 'text-sky-400', bgClass: 'bg-sky-500' },
+      { id: 'month', label: '今月', title: '今月の目標', subtitle: '今月の重要テーマ', icon: 'fa-calendar-days', color: 'emerald', textClass: 'text-emerald-400', bgClass: 'bg-emerald-500' },
+      { id: 'year', label: '今年', title: '今年の目標', subtitle: '今年の到達目標', icon: 'fa-flag', color: 'amber', textClass: 'text-amber-400', bgClass: 'bg-amber-500' },
+      { id: 'life', label: '人生', title: '人生の目標', subtitle: '長期ビジョン・夢', icon: 'fa-star', color: 'purple', textClass: 'text-purple-400', bgClass: 'bg-purple-500' }
+    ];
+    let goalState = {
+      viewMode: 'current', // current | history
+      activeHorizon: 'today',
+      filter: 'all', // all | uncompleted | starred | due
+      search: '',
+      newStarred: false,
+      showNewOptions: false,
+      showNorthStar: true,
+      historyFilterHorizon: 'all',
+      historySearch: ''
+    };
+
+    const INITIAL_LIFE_GOALS = [
+      'かわいくて一緒にいて楽しくて自分を好きでいてくれる女性と結婚する',
+      '尊敬されて、子供に愛情深い父になる',
+      '綺麗で大好きになれる家を買う',
+      'アーセナルのCL決勝の試合を見に行く',
+      '総理大臣になる',
+      'リベラルと正義を世界で推進する指導者となる',
+      '年収で日本人上位0.1%',
+      '全都道府県に旅行に行く',
+      'FIFAワールドカップを見に行く',
+      '自分の理念に沿った寄付を1億円集める',
+      'フルマラソン完走',
+      'M-1決勝を見に行く',
+      '真空ジェシカに会う',
+      '英語を日本語レベルに話せるようになる',
+      '第二外国語を日本語レベルに話せるようになる',
+      '起業に成功して、上場させる',
+      'Wikipediaにのる',
+      '子供の結婚式に参加する',
+      '老後に自分の人生の日記を自分用の本にする',
+      'オーロラを見る',
+      '大好きな映画に出会う',
+      '大好きな小説に出会う',
+      'エミレーツでアーセナルの勝利を見る',
+      '両親に快適な老後を過ごしてもらう',
+      '三ツ星レストランで食事をする',
+      '最高のプロポーズを考えて実行する',
+      '盛大でめっちゃ幸せな結婚式をする',
+      '妻とずっと愛し合えるような関係をつくる'
+    ].map((title, idx) => ({
+      id: `life_init_${idx + 1}`,
+      title,
+      completed: false,
+      starred: false,
+      dueDate: '',
+      parentId: '',
+      createdAt: getTodayStr()
+    }));
+
+    // 空の初期データ（人生目標のみプリセット）
+    function getEmptyData() {
+      return {
+        user: {
+          name: 'ユーザー',
+          motto: '',
+          targetWeight: 65.0,
+          targetCalories: 2400,
+          targetProtein: 140,
+          targetSleep: 7.5
+        },
+        habitCategories: ['健康', '学習', '生活', '仕事', 'マインド'],
+        habits: [], // { id, name, category, timeOfDay, targetWeekly, goalNote, archived, logs: { 'YYYY-MM-DD': { status: 'success'|'failed'|'skip', note: '' } } }
+        goals: {
+          today: [],
+          week: [],
+          month: [],
+          year: [],
+          life: JSON.parse(JSON.stringify(INITIAL_LIFE_GOALS))
+        }, // item: { id, title, completed, starred, dueDate, parentId, createdAt }
+        goalNotes: {
+          today: '',
+          week: '',
+          month: '',
+          year: '',
+          life: ''
+        },
+        goalHistory: [], // { id, horizonId, periodLabel, archivedAt, completedCount, totalCount, rate, goals: [...], note }
+        tasks: [],
+        healthLogs: {},
+        finance: [],
+        diary: [],
+        personality: {
+          mbti: '',
+          enneagram: '',
+          coreValues: [],
+          manual: {
+            energizers: '',
+            stressSignals: '',
+            recoveryRoutines: ''
+          },
+          mission: ''
+        },
+        calendarEvents: [],
+        gcalUrl: ''
+      };
+    }
+
+    let appData = getEmptyData();
+
+    // --- 日付ユーティリティ ---
+    function getTodayStr() {
+      const d = new Date();
+      return formatDateYMD(d);
+    }
+    function getOffsetDateStr(offsetDays) {
+      const d = new Date();
+      d.setDate(d.getDate() + offsetDays);
+      return formatDateYMD(d);
+    }
+    function getCalorieBalance(log) {
+      if (!log || log.burnedCalories === null || log.burnedCalories === undefined || log.burnedCalories === '') return null;
+      const burned = Number(log.burnedCalories);
+      if (Number.isNaN(burned)) return null;
+      const intake = Number(log.calories) || 0;
+      return intake - burned;
+    }
+    function formatSignedKcal(val) {
+      if (val === null || val === undefined) return '--';
+      const prefix = val > 0 ? '+' : '';
+      return `${prefix}${val} kcal`;
+    }
+    function formatDateYMD(d) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+    function parseLocalDate(str) {
+      const [y, m, d] = str.split('-').map(Number);
+      return new Date(y, m - 1, d);
+    }
+    function formatDisplayDate(str) {
+      const d = parseLocalDate(str);
+      const w = ['日', '月', '火', '水', '木', '金', '土'][d.getDay()];
+      return `${d.getMonth() + 1}月${d.getDate()}日 (${w})`;
+    }
+    function getRecentDateStrs(count) {
+      const arr = [];
+      for (let i = count - 1; i >= 0; i--) {
+        const d = new Date();
+        d.setDate(d.getDate() - i);
+        arr.push(formatDateYMD(d));
+      }
+      return arr;
+    }
+
+    // --- ストレージ管理 ---
+    function loadAppData() {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw);
+          appData = { ...getEmptyData(), ...parsed };
+          if (!appData.goals) appData.goals = getEmptyData().goals;
+          if (!appData.goalNotes) appData.goalNotes = getEmptyData().goalNotes;
+          if (!appData.goalHistory) appData.goalHistory = [];
+          if (!appData.habitCategories) appData.habitCategories = getEmptyData().habitCategories;
+        } catch (e) {
+          appData = getEmptyData();
+        }
+      } else {
+        appData = getEmptyData();
+        saveAppData();
+      }
+
+      // 人生目標28個の初回自動登録チェック（既に保存済みのブラウザでも反映）
+      if (!localStorage.getItem('lifehub_life_goals_seeded_v1')) {
+        if (!appData.goals.life) appData.goals.life = [];
+        const existingTitles = new Set(appData.goals.life.map(g => g.title));
+        INITIAL_LIFE_GOALS.forEach(g => {
+          if (!existingTitles.has(g.title)) {
+            appData.goals.life.push(JSON.parse(JSON.stringify(g)));
+          }
+        });
+        localStorage.setItem('lifehub_life_goals_seeded_v1', '1');
+        saveAppData();
+      }
+
+      updateGlobalBadges();
+    }
+
+    function saveAppData(skipCloudPush = false) {
+      appData._updatedAt = Date.now();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
+      updateGlobalBadges();
+      if (!skipCloudPush) scheduleCloudPush();
+    }
+
+    // --- クラウド同期 (GitHub Gist) ---
+    const SYNC_CONFIG_KEY = 'lifehub_sync_config_v1';
+    const GIST_FILENAME = 'lifehub_data.json';
+    let cloudPushTimer = null;
+    let cloudSyncState = 'idle'; // 'idle' | 'syncing' | 'synced' | 'error' | 'unconfigured'
+
+    function getSyncConfig() {
+      try {
+        return JSON.parse(localStorage.getItem(SYNC_CONFIG_KEY) || '{}');
+      } catch (e) {
+        return {};
+      }
+    }
+
+    function saveSyncConfig(cfg) {
+      localStorage.setItem(SYNC_CONFIG_KEY, JSON.stringify(cfg));
+      updateSyncStatusUI();
+    }
+
+    function isSyncConfigured() {
+      const cfg = getSyncConfig();
+      return !!(cfg.token && cfg.gistId);
+    }
+
+    function updateSyncStatusUI(state, detail) {
+      if (state) cloudSyncState = state;
+      else cloudSyncState = isSyncConfigured() ? (cloudSyncState === 'unconfigured' ? 'idle' : cloudSyncState) : 'unconfigured';
+
+      const icon = document.getElementById('cloud-sync-icon');
+      const label = document.getElementById('cloud-sync-label');
+      if (icon && label) {
+        if (cloudSyncState === 'unconfigured') {
+          icon.className = 'fa-solid fa-cloud text-slate-500';
+          label.textContent = '同期未設定';
+        } else if (cloudSyncState === 'syncing') {
+          icon.className = 'fa-solid fa-rotate fa-spin text-blue-400';
+          label.textContent = '同期中...';
+        } else if (cloudSyncState === 'synced') {
+          icon.className = 'fa-solid fa-cloud-check text-emerald-400';
+          label.textContent = '同期済み';
+        } else if (cloudSyncState === 'error') {
+          icon.className = 'fa-solid fa-triangle-exclamation text-rose-400';
+          label.textContent = '同期エラー';
+        } else {
+          icon.className = 'fa-solid fa-cloud text-cyan-400';
+          label.textContent = '同期待機';
+        }
+      }
+      const settingsStatus = document.getElementById('settings-sync-status');
+      if (settingsStatus && detail) settingsStatus.textContent = detail;
+    }
+
+    function handleHeaderSyncClick() {
+      if (!isSyncConfigured()) {
+        navigateTab('settings');
+      } else {
+        syncWithCloud(true);
+      }
+    }
+
+    function scheduleCloudPush() {
+      if (!isSyncConfigured()) return;
+      clearTimeout(cloudPushTimer);
+      cloudPushTimer = setTimeout(() => {
+        pushToCloud();
+      }, 1500);
+    }
+
+    async function pushToCloud() {
+      const cfg = getSyncConfig();
+      if (!cfg.token || !cfg.gistId) return false;
+      updateSyncStatusUI('syncing');
+      try {
+        const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(cfg.gistId)}`, {
+          method: 'PATCH',
+          headers: {
+            'Authorization': `Bearer ${cfg.token}`,
+            'Accept': 'application/vnd.github+json',
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            files: {
+              [GIST_FILENAME]: {
+                content: JSON.stringify(appData)
+              }
+            }
+          })
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        cfg.lastSyncedAt = Date.now();
+        localStorage.setItem(SYNC_CONFIG_KEY, JSON.stringify(cfg));
+        updateSyncStatusUI('synced', `最終同期: ${new Date().toLocaleTimeString('ja-JP')}`);
+        return true;
+      } catch (err) {
+        console.error('Cloud push failed:', err);
+        updateSyncStatusUI('error', `同期失敗: ${err.message}`);
+        return false;
+      }
+    }
+
+    async function syncWithCloud(manual = false) {
+      const cfg = getSyncConfig();
+      if (!cfg.token || !cfg.gistId) {
+        updateSyncStatusUI('unconfigured');
+        return;
+      }
+      updateSyncStatusUI('syncing');
+      try {
+        const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(cfg.gistId)}`, {
+          headers: {
+            'Authorization': `Bearer ${cfg.token}`,
+            'Accept': 'application/vnd.github+json'
+          },
+          cache: 'no-store'
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const gist = await res.json();
+        const file = gist.files && gist.files[GIST_FILENAME];
+        if (!file || !file.content) {
+          await pushToCloud();
+          return;
+        }
+        const remoteData = JSON.parse(file.content);
+        const remoteTs = Number(remoteData._updatedAt) || 0;
+        const localTs = Number(appData._updatedAt) || 0;
+
+        if (remoteTs > localTs) {
+          appData = { ...getEmptyData(), ...remoteData };
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
+          updateGlobalBadges();
+          renderCurrentView();
+          updateSyncStatusUI('synced', `クラウドから最新を取得 (${new Date().toLocaleTimeString('ja-JP')})`);
+        } else if (localTs > remoteTs) {
+          await pushToCloud();
+        } else {
+          updateSyncStatusUI('synced', `最新状態です (${new Date().toLocaleTimeString('ja-JP')})`);
+        }
+        if (manual && currentTab === 'settings') renderCurrentView();
+      } catch (err) {
+        console.error('Cloud sync failed:', err);
+        updateSyncStatusUI('error', `同期失敗: ${err.message}`);
+      }
+    }
+
+    async function setupOrSaveCloudSync() {
+      const token = (document.getElementById('cfg-sync-token')?.value || '').trim();
+      let gistId = (document.getElementById('cfg-sync-gist-id')?.value || '').trim();
+      if (!token) return alert('GitHub トークンを入力してください');
+
+      updateSyncStatusUI('syncing', '接続確認中...');
+      try {
+        if (!gistId) {
+          const res = await fetch('https://api.github.com/gists', {
+            method: 'POST',
+            headers: {
+              'Authorization': `Bearer ${token}`,
+              'Accept': 'application/vnd.github+json',
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              description: 'LifeHub Personal Data Sync (Private)',
+              public: false,
+              files: {
+                [GIST_FILENAME]: {
+                  content: JSON.stringify(appData)
+                }
+              }
+            })
+          });
+          if (!res.ok) throw new Error(`Gist作成失敗 (HTTP ${res.status})`);
+          const created = await res.json();
+          gistId = created.id;
+        }
+        saveSyncConfig({ token, gistId, lastSyncedAt: Date.now() });
+        await syncWithCloud(true);
+        alert('クラウド同期を設定しました！');
+        renderCurrentView();
+      } catch (err) {
+        updateSyncStatusUI('error', `設定エラー: ${err.message}`);
+        alert('同期設定に失敗しました: ' + err.message);
+      }
+    }
+
+    function clearCloudSyncConfig() {
+      if (!confirm('この端末のクラウド同期設定を解除しますか？（データ自体は消えません）')) return;
+      localStorage.removeItem(SYNC_CONFIG_KEY);
+      cloudSyncState = 'unconfigured';
+      updateSyncStatusUI('unconfigured', '未設定');
+      renderCurrentView();
+    }
+
+    function copySyncCredentials() {
+      const cfg = getSyncConfig();
+      if (!cfg.token || !cfg.gistId) return alert('先に同期設定を完了してください');
+      const text = `LifeHub 同期情報\nGitHubトークン: ${cfg.token}\nGist ID: ${cfg.gistId}`;
+      navigator.clipboard?.writeText(text).then(() => {
+        alert('トークンとGist IDをコピーしました。スマホの設定画面に貼り付けてください。');
+      }).catch(() => {
+        prompt('以下をコピーしてスマホに送ってください:', text);
+      });
+    }
+
+    function updateGlobalBadges() {
+      const today = getTodayStr();
+      const activeHabits = appData.habits.filter(h => !h.archived);
+      const doneCount = activeHabits.filter(h => h.logs && h.logs[today] && h.logs[today].status === 'success').length;
+      const habitBadge = document.getElementById('badge-habits-streak');
+      if (habitBadge) habitBadge.textContent = `${doneCount}/${activeHabits.length}`;
+
+      let totalGoals = 0;
+      HORIZONS.forEach(hz => {
+        totalGoals += (appData.goals[hz.id] || []).filter(g => !g.completed).length;
+      });
+      const goalBadge = document.getElementById('badge-goals-count');
+      if (goalBadge) goalBadge.textContent = totalGoals;
+
+      const pendingTasks = appData.tasks.filter(t => !t.completed).length;
+      const taskBadge = document.getElementById('badge-tasks-count');
+      if (taskBadge) taskBadge.textContent = pendingTasks;
+    }
+
+    function openGoogleCalendar() {
+      window.open('https://calendar.google.com', '_blank', 'noopener,noreferrer');
+    }
+
+    // --- ナビゲーション ---
+    function navigateTab(tabName) {
+      if (tabName === 'calendar') {
+        openGoogleCalendar();
+        return;
+      }
+      currentTab = tabName;
+      document.querySelectorAll('#sidebar-nav .nav-item').forEach(btn => {
+        if (btn.dataset.tab === tabName) {
+          btn.classList.add('bg-hub-card', 'text-white', 'border', 'border-hub-border');
+          btn.classList.remove('text-slate-300');
+        } else {
+          btn.classList.remove('bg-hub-card', 'text-white', 'border', 'border-hub-border');
+          btn.classList.add('text-slate-300');
+        }
+      });
+      document.querySelectorAll('.mobile-nav-btn').forEach(btn => {
+        if (btn.dataset.tab === tabName) {
+          btn.classList.add('text-blue-400');
+          btn.classList.remove('text-slate-400');
+        } else {
+          btn.classList.remove('text-blue-400');
+          btn.classList.add('text-slate-400');
+        }
+      });
+
+      renderCurrentView();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function renderCurrentView() {
+      const container = document.getElementById('main-content-view');
+      container.innerHTML = '';
+      container.className = 'flex-1 p-3 sm:p-6 max-w-7xl w-full mx-auto view-animate';
+
+      switch (currentTab) {
+        case 'home': renderHomeView(container); break;
+        case 'habits': renderHabitsView(container); break;
+        case 'goals': renderGoalsView(container); break;
+        case 'tasks': renderTasksView(container); break;
+        case 'calendar': renderCalendarView(container); break;
+        case 'health': renderHealthView(container); break;
+        case 'finance': renderFinanceView(container); break;
+        case 'settings': renderSettingsView(container); break;
+        default: renderHomeView(container);
+      }
+    }
+
+    // ==========================================
+    // 1. ホームビュー (ダッシュボード)
+    // ==========================================
+    function renderHomeView(container) {
+      const today = getTodayStr();
+      const activeHabits = appData.habits.filter(h => !h.archived);
+      const todaySuccess = activeHabits.filter(h => h.logs && h.logs[today] && h.logs[today].status === 'success').length;
+      const habitRate = activeHabits.length > 0 ? Math.round((todaySuccess / activeHabits.length) * 100) : 0;
+
+      const todayGoals = appData.goals.today || [];
+      const todayGoalsDone = todayGoals.filter(g => g.completed).length;
+
+      const yesterday = getOffsetDateStr(-1);
+      const healthToday = appData.healthLogs[today] || { weight: '--', sleepHours: '--', calories: 0, burnedCalories: null, protein: 0, workout: [] };
+      const healthYesterday = appData.healthLogs[yesterday] || null;
+      const yesterdayBalance = getCalorieBalance(healthYesterday);
+      const pendingTasks = appData.tasks.filter(t => !t.completed);
+
+      container.innerHTML = `
+        <div class="space-y-6">
+          <div class="bg-gradient-to-r from-hub-card via-hub-sidebar to-hub-card border border-hub-border rounded-2xl p-5 sm:p-6 shadow-xl relative overflow-hidden">
+            <div class="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div>
+                <h2 class="text-xl sm:text-2xl font-extrabold text-white tracking-tight">こんにちは、${escapeHtml(appData.user.name)} さん</h2>
+                ${appData.user.motto ? `<p class="text-xs text-slate-300 mt-1"><i class="fa-solid fa-quote-left text-blue-400 text-[10px] mr-1.5"></i>${escapeHtml(appData.user.motto)}</p>` : ''}
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <button onclick="navigateTab('habits')" class="px-3.5 py-2 rounded-xl bg-hub-cardHover border border-hub-border hover:border-slate-400 text-xs font-semibold text-white transition-all flex items-center gap-1.5">
+                  <i class="fa-solid fa-fire text-emerald-400"></i> 習慣
+                </button>
+                <button onclick="navigateTab('goals')" class="px-3.5 py-2 rounded-xl bg-hub-cardHover border border-hub-border hover:border-slate-400 text-xs font-semibold text-white transition-all flex items-center gap-1.5">
+                  <i class="fa-solid fa-compass text-indigo-400"></i> 目標
+                </button>
+                <button onclick="openHealthModal()" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white shadow-md shadow-blue-600/30 transition-all flex items-center gap-1.5">
+                  <i class="fa-solid fa-plus"></i> 健康記録
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- サマリーカード4列 -->
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div onclick="navigateTab('habits')" class="cursor-pointer bg-hub-card hover:bg-hub-cardHover border border-hub-border p-4 rounded-2xl transition-all shadow-md">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-medium text-slate-400">今日の習慣成功</span>
+                <div class="w-7 h-7 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-xs"><i class="fa-solid fa-fire"></i></div>
+              </div>
+              <div class="mt-3 flex items-baseline gap-2">
+                <span class="text-2xl sm:text-3xl font-extrabold text-emerald-400">${habitRate}%</span>
+                <span class="text-xs text-slate-400">(${todaySuccess}/${activeHabits.length})</span>
+              </div>
+              <div class="w-full bg-slate-800 rounded-full h-1.5 mt-3 overflow-hidden">
+                <div class="bg-emerald-400 h-1.5 rounded-full transition-all" style="width: ${habitRate}%"></div>
+              </div>
+            </div>
+
+            <div onclick="navigateTab('goals')" class="cursor-pointer bg-hub-card hover:bg-hub-cardHover border border-hub-border p-4 rounded-2xl transition-all shadow-md">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-medium text-slate-400">今日の目標</span>
+                <div class="w-7 h-7 rounded-lg bg-indigo-500/20 text-indigo-400 flex items-center justify-center text-xs"><i class="fa-solid fa-compass"></i></div>
+              </div>
+              <div class="mt-3 flex items-baseline gap-2">
+                <span class="text-2xl sm:text-3xl font-extrabold text-indigo-400">${todayGoalsDone}</span>
+                <span class="text-xs text-slate-400">/ ${todayGoals.length} 完了</span>
+              </div>
+              <p class="text-[11px] text-slate-400 mt-2 truncate">${todayGoals.length === 0 ? 'まだ目標がありません' : 'クリックして目標へ'}</p>
+            </div>
+
+            <div onclick="navigateTab('health')" class="cursor-pointer bg-hub-card hover:bg-hub-cardHover border border-hub-border p-4 rounded-2xl transition-all shadow-md">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-medium text-slate-400">健康・PFC</span>
+                <div class="w-7 h-7 rounded-lg bg-rose-500/20 text-rose-400 flex items-center justify-center text-xs"><i class="fa-solid fa-heart-pulse"></i></div>
+              </div>
+              <div class="mt-3 text-xs space-y-1">
+                <div class="flex justify-between"><span class="text-slate-400">体重 / 睡眠:</span><b class="text-white">${healthToday.weight || '--'}kg / ${healthToday.sleepHours || '--'}h</b></div>
+                <div class="flex justify-between"><span class="text-slate-400">摂取Cal / P:</span><b class="text-amber-400">${healthToday.calories || 0}kcal / ${healthToday.protein || 0}g</b></div>
+                <div class="flex justify-between"><span class="text-slate-400">昨日収支:</span><b class="${yesterdayBalance === null ? 'text-slate-400' : yesterdayBalance <= 0 ? 'text-emerald-400' : 'text-rose-400'}">${formatSignedKcal(yesterdayBalance)}</b></div>
+              </div>
+              <p class="text-[11px] text-slate-400 mt-1.5"><i class="fa-solid fa-dumbbell text-rose-400 mr-1"></i>${healthToday.workout ? healthToday.workout.length : 0}種目記録</p>
+            </div>
+
+            <div onclick="navigateTab('tasks')" class="cursor-pointer bg-hub-card hover:bg-hub-cardHover border border-hub-border p-4 rounded-2xl transition-all shadow-md">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-medium text-slate-400">未完了ToDo</span>
+                <div class="w-7 h-7 rounded-lg bg-cyan-500/20 text-cyan-400 flex items-center justify-center text-xs"><i class="fa-solid fa-list-check"></i></div>
+              </div>
+              <div class="mt-3 flex items-baseline gap-2">
+                <span class="text-2xl sm:text-3xl font-extrabold text-cyan-300">${pendingTasks.length}</span>
+                <span class="text-xs text-slate-400">件</span>
+              </div>
+              <p class="text-[11px] text-slate-400 mt-2 truncate">${pendingTasks[0] ? escapeHtml(pendingTasks[0].title) : 'タスクはありません'}</p>
+            </div>
+          </div>
+
+          <!-- 下部クイックセクション -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <!-- 今日の習慣クイック記録 -->
+            <div class="bg-hub-card border border-hub-border rounded-2xl p-5 shadow-lg">
+              <div class="flex items-center justify-between mb-4 pb-2 border-b border-hub-border">
+                <h3 class="font-bold text-white text-sm flex items-center gap-2"><i class="fa-solid fa-fire text-emerald-400"></i> 今日の習慣クイック記録</h3>
+                <button onclick="navigateTab('habits')" class="text-xs text-blue-400 hover:underline">詳細へ →</button>
+              </div>
+              ${activeHabits.length === 0 ? `
+                <div class="text-center py-8 text-slate-400">
+                  <p class="text-xs mb-3">登録されている習慣はまだありません</p>
+                  <button onclick="openHabitModal()" class="px-3.5 py-2 rounded-xl bg-emerald-600/20 text-emerald-300 border border-emerald-500/30 text-xs font-semibold">+ 最初の習慣を登録する</button>
+                </div>
+              ` : `
+                <div class="space-y-2">
+                  ${activeHabits.map(h => {
+                    const st = (h.logs && h.logs[today]) ? h.logs[today].status : null;
+                    return `
+                      <div class="flex items-center justify-between p-2.5 rounded-xl bg-hub-sidebar border border-hub-border">
+                        <div class="min-w-0 pr-2">
+                          <p class="text-xs font-semibold text-white truncate">${escapeHtml(h.name)}</p>
+                          <span class="text-[10px] text-slate-400">${escapeHtml(h.category)}</span>
+                        </div>
+                        <div class="flex items-center gap-1 shrink-0">
+                          <button onclick="setHabitStatus('${h.id}', '${today}', 'success')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${st === 'success' ? 'bg-emerald-500 text-white' : 'bg-slate-800 text-slate-400 hover:text-emerald-400'}">成功</button>
+                          <button onclick="setHabitStatus('${h.id}', '${today}', 'failed')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${st === 'failed' ? 'bg-rose-500 text-white' : 'bg-slate-800 text-slate-400 hover:text-rose-400'}">失敗</button>
+                          <button onclick="setHabitStatus('${h.id}', '${today}', 'skip')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${st === 'skip' ? 'bg-amber-500 text-white' : 'bg-slate-800 text-slate-400 hover:text-amber-400'}">休み</button>
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              `}
+            </div>
+
+            <!-- 今日の目標クイックリスト -->
+            <div class="bg-hub-card border border-hub-border rounded-2xl p-5 shadow-lg">
+              <div class="flex items-center justify-between mb-4 pb-2 border-b border-hub-border">
+                <h3 class="font-bold text-white text-sm flex items-center gap-2"><i class="fa-solid fa-compass text-indigo-400"></i> 今日の目標 (Horizon)</h3>
+                <button onclick="navigateTab('goals')" class="text-xs text-blue-400 hover:underline">5時間軸へ →</button>
+              </div>
+              ${todayGoals.length === 0 ? `
+                <div class="text-center py-8 text-slate-400">
+                  <p class="text-xs mb-3">今日の目標はまだ設定されていません</p>
+                  <button onclick="navigateTab('goals')" class="px-3.5 py-2 rounded-xl bg-indigo-600/20 text-indigo-300 border border-indigo-500/30 text-xs font-semibold">+ 目標を設定する</button>
+                </div>
+              ` : `
+                <div class="space-y-2">
+                  ${todayGoals.map(g => `
+                    <div class="flex items-center justify-between p-2.5 rounded-xl bg-hub-sidebar border border-hub-border">
+                      <div class="flex items-center gap-2.5 min-w-0">
+                        <input type="checkbox" ${g.completed ? 'checked' : ''} onchange="toggleHorizonGoal('today', '${g.id}')" class="w-4 h-4 rounded text-indigo-500 bg-slate-800 border-slate-700 cursor-pointer">
+                        <span class="text-xs font-medium ${g.completed ? 'line-through text-slate-500' : 'text-slate-100'} truncate">${g.starred ? '<i class="fa-solid fa-star text-amber-400 mr-1"></i>' : ''}${escapeHtml(g.title)}</span>
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              `}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // ==========================================
+    // 2. 習慣トラッカービュー (HabitPulse 準拠完全版)
+    // ==========================================
+    function calculateHabitStreak(habit) {
+      let streak = 0;
+      let d = new Date();
+      while (true) {
+        const key = formatDateYMD(d);
+        const log = habit.logs && habit.logs[key];
+        if (log && log.status === 'success') {
+          streak++;
+          d.setDate(d.getDate() - 1);
+        } else if (log && log.status === 'skip') {
+          // 休みは連続記録を途切れさせずスキップ
+          d.setDate(d.getDate() - 1);
+        } else {
+          if (streak === 0 && key === getTodayStr()) {
+            d.setDate(d.getDate() - 1);
+            continue;
+          }
+          break;
+        }
+      }
+      return streak;
+    }
+
+    function renderHabitsView(container) {
+      const selDate = habitState.selectedDate;
+      const activeHabits = appData.habits.filter(h => !h.archived);
+      const archivedHabits = appData.habits.filter(h => h.archived);
+
+      // サマリー計算
+      let successCount = 0;
+      let failedCount = 0;
+      activeHabits.forEach(h => {
+        const st = (h.logs && h.logs[selDate]) ? h.logs[selDate].status : null;
+        if (st === 'success') successCount++;
+        if (st === 'failed') failedCount++;
+      });
+      const totalActive = activeHabits.length;
+      const successRate = totalActive > 0 ? Math.round((successCount / totalActive) * 100) : 0;
+      const failedRate = totalActive > 0 ? Math.round((failedCount / totalActive) * 100) : 0;
+
+      // 最長連続記録
+      let maxStreak = 0;
+      activeHabits.forEach(h => {
+        const s = calculateHabitStreak(h);
+        if (s > maxStreak) maxStreak = s;
+      });
+
+      // 直近7日間成功平均
+      const recent7 = getRecentDateStrs(7);
+      let r7Success = 0;
+      let r7Total = activeHabits.length * 7;
+      activeHabits.forEach(h => {
+        recent7.forEach(dStr => {
+          if (h.logs && h.logs[dStr] && h.logs[dStr].status === 'success') r7Success++;
+        });
+      });
+      const weeklyAvg = r7Total > 0 ? Math.round((r7Success / r7Total) * 100) : 0;
+
+      container.innerHTML = `
+        <div class="space-y-5">
+          <!-- ヘッダー & 日付ナビゲーション -->
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-hub-border">
+            <div>
+              <h2 class="text-xl sm:text-2xl font-extrabold text-white flex items-center gap-2">
+                <i class="fa-solid fa-fire text-emerald-400"></i> 習慣
+              </h2>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="flex items-center bg-hub-card rounded-xl p-1 border border-hub-border">
+                <button onclick="shiftHabitDate(-1)" class="p-1.5 hover:bg-hub-cardHover rounded-lg text-slate-400 hover:text-white"><i class="fa-solid fa-chevron-left text-xs"></i></button>
+                <input type="date" value="${selDate}" onchange="setHabitDate(this.value)" class="bg-transparent px-2 text-xs font-semibold text-white focus:outline-none cursor-pointer">
+                <button onclick="setHabitDate('${getTodayStr()}')" class="px-2 py-0.5 text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-md">今日</button>
+                <button onclick="shiftHabitDate(1)" class="p-1.5 hover:bg-hub-cardHover rounded-lg text-slate-400 hover:text-white"><i class="fa-solid fa-chevron-right text-xs"></i></button>
+              </div>
+              <button onclick="openCategoryManageModal()" class="px-3 py-2 rounded-xl bg-hub-card border border-hub-border hover:bg-hub-cardHover text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                <i class="fa-solid fa-tags text-slate-400"></i> カテゴリー
+              </button>
+              <button onclick="openHabitModal()" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-md shadow-blue-600/20 flex items-center gap-1.5">
+                <i class="fa-solid fa-plus text-xs"></i> 新規習慣
+              </button>
+            </div>
+          </div>
+
+          <!-- 3つのサマリーカード (HabitPulse準拠) -->
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="bg-hub-card rounded-2xl p-4 border border-hub-border shadow-md flex flex-col justify-between">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">選択日の記録</span>
+                <span class="text-xs font-semibold text-slate-300">${formatDisplayDate(selDate)}</span>
+              </div>
+              <div>
+                <div class="flex items-baseline justify-between mb-2">
+                  <div class="flex items-baseline gap-3">
+                    <div><span class="text-2xl font-bold text-emerald-400">${successCount}</span><span class="text-xs text-slate-400 ml-1">成功</span></div>
+                    <div><span class="text-xl font-bold text-rose-400">${failedCount}</span><span class="text-xs text-slate-400 ml-1">失敗</span></div>
+                  </div>
+                  <span class="text-xs font-semibold text-slate-200">${successRate}% 達成</span>
+                </div>
+                <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden flex">
+                  <div class="bg-emerald-500 h-full transition-all" style="width: ${successRate}%"></div>
+                  <div class="bg-rose-500 h-full transition-all" style="width: ${failedRate}%"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="bg-hub-card rounded-2xl p-4 border border-hub-border shadow-md flex items-center justify-between">
+              <div>
+                <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">最長連続</span>
+                <div class="flex items-baseline gap-1.5">
+                  <span class="text-2xl font-bold text-amber-400">${maxStreak}</span>
+                  <span class="text-xs font-semibold text-slate-400">日</span>
+                </div>
+              </div>
+              <div class="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center text-lg"><i class="fa-solid fa-fire"></i></div>
+            </div>
+
+            <div class="bg-hub-card rounded-2xl p-4 border border-hub-border shadow-md flex items-center justify-between">
+              <div>
+                <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">週間平均</span>
+                <div class="flex items-baseline gap-1.5">
+                  <span class="text-2xl font-bold text-blue-400">${weeklyAvg}%</span>
+                </div>
+              </div>
+              <div class="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-400 flex items-center justify-center text-lg"><i class="fa-solid fa-percent"></i></div>
+            </div>
+          </div>
+
+          <!-- サブタブ & カテゴリーフィルター -->
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div class="flex bg-hub-card p-1 rounded-xl border border-hub-border overflow-x-auto no-scrollbar">
+              <button onclick="switchHabitSubTab('daily')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${habitState.subTab === 'daily' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'}">
+                <i class="fa-solid fa-list-check mr-1"></i> デイリー
+              </button>
+              <button onclick="switchHabitSubTab('calendar')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${habitState.subTab === 'calendar' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'}">
+                <i class="fa-regular fa-calendar-days mr-1"></i> 月間カレンダー
+              </button>
+              <button onclick="switchHabitSubTab('analytics')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${habitState.subTab === 'analytics' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'}">
+                <i class="fa-solid fa-chart-pie mr-1"></i> 統計・メモ
+              </button>
+              <button onclick="switchHabitSubTab('archived')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${habitState.subTab === 'archived' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'}">
+                <i class="fa-solid fa-box-archive mr-1"></i> 終了 (${archivedHabits.length})
+              </button>
+            </div>
+
+            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              <button onclick="setHabitCatFilter('all')" class="px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap ${habitState.catFilter === 'all' ? 'bg-slate-200 text-slate-900' : 'bg-hub-card text-slate-400 border border-hub-border'}">すべて</button>
+              ${appData.habitCategories.map(c => `
+                <button onclick="setHabitCatFilter('${escapeHtml(c)}')" class="px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap ${habitState.catFilter === c ? 'bg-slate-200 text-slate-900' : 'bg-hub-card text-slate-400 border border-hub-border'}">${escapeHtml(c)}</button>
+              `).join('')}
+            </div>
+          </div>
+
+          <!-- サブビュー本体 -->
+          <div id="habit-subview-content"></div>
+        </div>
+      `;
+
+      const sub = document.getElementById('habit-subview-content');
+      if (habitState.subTab === 'daily') renderHabitDailyTab(sub, activeHabits);
+      else if (habitState.subTab === 'calendar') renderHabitCalendarTab(sub, activeHabits);
+      else if (habitState.subTab === 'analytics') renderHabitAnalyticsTab(sub, activeHabits);
+      else if (habitState.subTab === 'archived') renderHabitArchivedTab(sub, archivedHabits);
+    }
+
+    function renderHabitDailyTab(container, activeHabits) {
+      const selDate = habitState.selectedDate;
+      const filtered = activeHabits.filter(h => {
+        if (habitState.catFilter !== 'all' && h.category !== habitState.catFilter) return false;
+        if (habitState.timeFilter !== 'all' && h.timeOfDay !== habitState.timeFilter) return false;
+        if (habitState.search && !h.name.toLowerCase().includes(habitState.search.toLowerCase())) return false;
+        const st = (h.logs && h.logs[selDate]) ? h.logs[selDate].status : 'none';
+        if (habitState.statusFilter !== 'all') {
+          if (habitState.statusFilter === 'none' && st && st !== 'none') return false;
+          if (habitState.statusFilter !== 'none' && st !== habitState.statusFilter) return false;
+        }
+        return true;
+      });
+
+      const timeLabels = { any: 'いつでも', morning: '朝', afternoon: '昼', evening: '夜' };
+
+      container.innerHTML = `
+        <div class="space-y-3">
+          <!-- フィルターバー -->
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-hub-card p-3 rounded-xl border border-hub-border">
+            <div class="flex items-center gap-1 flex-wrap">
+              ${[
+                { k: 'all', l: 'すべて' },
+                { k: 'none', l: '未記録' },
+                { k: 'success', l: '成功' },
+                { k: 'failed', l: '失敗' },
+                { k: 'skip', l: '休み' }
+              ].map(f => `
+                <button onclick="setHabitStatusFilter('${f.k}')" class="px-2.5 py-1 rounded-lg text-xs font-semibold ${habitState.statusFilter === f.k ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'}">${f.l}</button>
+              `).join('')}
+            </div>
+            <div class="flex items-center gap-2">
+              <select onchange="setHabitTimeFilter(this.value)" class="px-2.5 py-1 rounded-lg bg-hub-sidebar border border-hub-border text-xs text-slate-200">
+                <option value="all" ${habitState.timeFilter==='all'?'selected':''}>全時間帯</option>
+                <option value="morning" ${habitState.timeFilter==='morning'?'selected':''}>朝</option>
+                <option value="afternoon" ${habitState.timeFilter==='afternoon'?'selected':''}>昼</option>
+                <option value="evening" ${habitState.timeFilter==='evening'?'selected':''}>夜</option>
+                <option value="any" ${habitState.timeFilter==='any'?'selected':''}>いつでも</option>
+              </select>
+              <input type="text" value="${escapeHtml(habitState.search)}" oninput="setHabitSearch(this.value)" placeholder="習慣を検索..." class="w-36 px-2.5 py-1 rounded-lg bg-hub-sidebar border border-hub-border text-xs text-slate-200">
+            </div>
+          </div>
+
+          <!-- リスト -->
+          ${filtered.length === 0 ? `
+            <div class="text-center py-12 bg-hub-card rounded-2xl border border-dashed border-hub-border">
+              <i class="fa-solid fa-inbox text-3xl text-slate-600 mb-3"></i>
+              <p class="text-sm font-semibold text-slate-300">表示できる習慣がありません</p>
+              <p class="text-xs text-slate-400 mt-1 mb-4">新しい習慣を登録するか、フィルターを変更してください</p>
+              <button onclick="openHabitModal()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold">+ 習慣を追加する</button>
+            </div>
+          ` : `
+            <div class="space-y-2.5">
+              ${filtered.map(h => {
+                const log = (h.logs && h.logs[selDate]) ? h.logs[selDate] : { status: null, note: '' };
+                const streak = calculateHabitStreak(h);
+                return `
+                  <div class="bg-hub-card border border-hub-border rounded-2xl p-4 hover:border-slate-600 transition-all">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div class="min-w-0">
+                        <div class="flex items-center gap-2 flex-wrap">
+                          <h4 class="font-bold text-white text-sm sm:text-base">${escapeHtml(h.name)}</h4>
+                          <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px]">${escapeHtml(h.category)}</span>
+                          <span class="px-2 py-0.5 rounded bg-slate-800/60 text-slate-400 text-[10px]">${timeLabels[h.timeOfDay] || 'いつでも'}</span>
+                          <span class="text-xs font-bold text-amber-400 flex items-center gap-1"><i class="fa-solid fa-fire text-[10px]"></i> ${streak}日</span>
+                        </div>
+                        ${h.goalNote ? `<p class="text-xs text-slate-400 mt-1">${escapeHtml(h.goalNote)}</p>` : ''}
+                        ${log.note ? `<p class="text-xs text-cyan-300 mt-1.5 bg-cyan-500/10 px-2.5 py-1 rounded-lg inline-block"><i class="fa-regular fa-note-sticky mr-1"></i>${escapeHtml(log.note)}</p>` : ''}
+                      </div>
+
+                      <div class="flex items-center gap-1.5 shrink-0 flex-wrap">
+                        <button onclick="setHabitStatus('${h.id}', '${selDate}', 'success')" class="px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${log.status === 'success' ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/20' : 'bg-hub-sidebar text-slate-300 border border-hub-border hover:border-emerald-500/50'}">
+                          <i class="fa-solid fa-check mr-1"></i>成功
+                        </button>
+                        <button onclick="setHabitStatus('${h.id}', '${selDate}', 'failed')" class="px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${log.status === 'failed' ? 'bg-rose-500 text-white shadow-md shadow-rose-500/20' : 'bg-hub-sidebar text-slate-300 border border-hub-border hover:border-rose-500/50'}">
+                          <i class="fa-solid fa-xmark mr-1"></i>失敗
+                        </button>
+                        <button onclick="setHabitStatus('${h.id}', '${selDate}', 'skip')" class="px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${log.status === 'skip' ? 'bg-amber-500 text-white shadow-md shadow-amber-500/20' : 'bg-hub-sidebar text-slate-300 border border-hub-border hover:border-amber-500/50'}">
+                          <i class="fa-solid fa-mug-hot mr-1"></i>休み
+                        </button>
+                        <button onclick="openHabitNoteModal('${h.id}', '${selDate}')" class="p-2 rounded-xl bg-hub-sidebar border border-hub-border text-slate-400 hover:text-cyan-400" title="振り返りメモ">
+                          <i class="fa-regular fa-comment-dots text-xs"></i>
+                        </button>
+                        <button onclick="openHabitModal('${h.id}')" class="p-2 rounded-xl bg-hub-sidebar border border-hub-border text-slate-400 hover:text-blue-400" title="編集">
+                          <i class="fa-solid fa-pen text-xs"></i>
+                        </button>
+                        <button onclick="toggleArchiveHabit('${h.id}')" class="p-2 rounded-xl bg-hub-sidebar border border-hub-border text-slate-400 hover:text-amber-400" title="終了(アーカイブ)">
+                          <i class="fa-solid fa-box-archive text-xs"></i>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    function renderHabitCalendarTab(container, activeHabits) {
+      const y = habitState.calYear;
+      const m = habitState.calMonth;
+      const firstDay = new Date(y, m, 1).getDay();
+      const daysInMonth = new Date(y, m + 1, 0).getDate();
+
+      let cellsHtml = '';
+      for (let i = 0; i < firstDay; i++) {
+        cellsHtml += `<div class="p-2 rounded-xl bg-hub-sidebar/20 min-h-[64px]"></div>`;
+      }
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dStr = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        const isToday = dStr === getTodayStr();
+        let succ = 0, fail = 0, skip = 0;
+        activeHabits.forEach(h => {
+          const st = (h.logs && h.logs[dStr]) ? h.logs[dStr].status : null;
+          if (st === 'success') succ++;
+          else if (st === 'failed') fail++;
+          else if (st === 'skip') skip++;
+        });
+        cellsHtml += `
+          <div onclick="setHabitDate('${dStr}'); switchHabitSubTab('daily');" class="cursor-pointer p-2 rounded-xl border ${isToday ? 'border-blue-500 bg-blue-500/10' : 'border-hub-border bg-hub-sidebar/60 hover:bg-hub-cardHover'} min-h-[64px] flex flex-col justify-between transition-all">
+            <span class="text-xs font-bold ${isToday ? 'text-blue-400' : 'text-slate-300'}">${d}</span>
+            <div class="flex flex-wrap gap-1 mt-1">
+              ${succ > 0 ? `<span class="text-[10px] px-1 rounded bg-emerald-500/20 text-emerald-400 font-bold">✓${succ}</span>` : ''}
+              ${fail > 0 ? `<span class="text-[10px] px-1 rounded bg-rose-500/20 text-rose-400 font-bold">✕${fail}</span>` : ''}
+              ${skip > 0 ? `<span class="text-[10px] px-1 rounded bg-amber-500/20 text-amber-400 font-bold">休${skip}</span>` : ''}
+            </div>
+          </div>
+        `;
+      }
+
+      container.innerHTML = `
+        <div class="bg-hub-card border border-hub-border rounded-2xl p-5 shadow-lg space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <h3 class="text-base font-bold text-white">${y}年 ${m + 1}月</h3>
+              <p class="text-xs text-slate-400">日付をクリックするとその日のデイリー画面に移動します</p>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button onclick="shiftHabitCalMonth(-1)" class="p-2 rounded-lg bg-hub-sidebar border border-hub-border text-slate-300 hover:text-white"><i class="fa-solid fa-chevron-left text-xs"></i></button>
+              <button onclick="resetHabitCalMonth()" class="px-3 py-1.5 rounded-lg bg-hub-sidebar border border-hub-border text-xs font-semibold text-slate-200">今月</button>
+              <button onclick="shiftHabitCalMonth(1)" class="p-2 rounded-lg bg-hub-sidebar border border-hub-border text-slate-300 hover:text-white"><i class="fa-solid fa-chevron-right text-xs"></i></button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-7 gap-1.5 text-center text-xs font-semibold text-slate-400">
+            <span class="text-rose-400">日</span><span>月</span><span>火</span><span>水</span><span>木</span><span>金</span><span class="text-blue-400">土</span>
+          </div>
+          <div class="grid grid-cols-7 gap-1.5">${cellsHtml}</div>
+        </div>
+      `;
+    }
+
+    function renderHabitAnalyticsTab(container, activeHabits) {
+      // 振り返りメモ一覧収集
+      const allNotes = [];
+      appData.habits.forEach(h => {
+        if (h.logs) {
+          Object.keys(h.logs).forEach(dStr => {
+            const l = h.logs[dStr];
+            if (l.note && l.note.trim()) {
+              allNotes.push({ habitName: h.name, date: dStr, status: l.status, note: l.note });
+            }
+          });
+        }
+      });
+      allNotes.sort((a, b) => b.date.localeCompare(a.date));
+
+      container.innerHTML = `
+        <div class="space-y-6">
+          <!-- トレンドグラフ -->
+          <div class="bg-hub-card border border-hub-border rounded-2xl p-5 shadow-lg">
+            <div class="flex items-center justify-between mb-4">
+              <div>
+                <h3 class="text-sm font-bold text-white">過去${habitState.trendRange}日間の記録トレンド</h3>
+                <p class="text-xs text-slate-400">成功数と失敗数の推移</p>
+              </div>
+              <div class="flex bg-hub-sidebar p-1 rounded-lg border border-hub-border text-xs">
+                <button onclick="habitState.trendRange=14; renderCurrentView();" class="px-2.5 py-1 rounded-md ${habitState.trendRange===14?'bg-blue-600 text-white':'text-slate-400'}">14日</button>
+                <button onclick="habitState.trendRange=30; renderCurrentView();" class="px-2.5 py-1 rounded-md ${habitState.trendRange===30?'bg-blue-600 text-white':'text-slate-400'}">30日</button>
+              </div>
+            </div>
+            <div class="h-60"><canvas id="habitTrendCanvas"></canvas></div>
+          </div>
+
+          <!-- 振り返りメモ一覧 -->
+          <div class="bg-hub-card border border-hub-border rounded-2xl p-5 shadow-lg">
+            <h3 class="text-sm font-bold text-white mb-3">振り返りメモ一覧</h3>
+            ${allNotes.length === 0 ? '<p class="text-xs text-slate-400 py-4 text-center">まだ振り返りメモはありません</p>' : `
+              <div class="space-y-2 max-h-72 overflow-y-auto custom-scroll">
+                ${allNotes.map(n => `
+                  <div class="p-3 rounded-xl bg-hub-sidebar border border-hub-border text-xs">
+                    <div class="flex items-center justify-between mb-1">
+                      <span class="font-bold text-white">${escapeHtml(n.habitName)}</span>
+                      <span class="text-slate-400">${n.date}</span>
+                    </div>
+                    <p class="text-slate-300">${escapeHtml(n.note)}</p>
+                  </div>
+                `).join('')}
+              </div>
+            `}
+          </div>
+        </div>
+      `;
+
+      setTimeout(() => {
+        const ctx = document.getElementById('habitTrendCanvas');
+        if (!ctx) return;
+        const dates = getRecentDateStrs(habitState.trendRange);
+        const succArr = dates.map(dStr => activeHabits.filter(h => h.logs && h.logs[dStr] && h.logs[dStr].status === 'success').length);
+        const failArr = dates.map(dStr => activeHabits.filter(h => h.logs && h.logs[dStr] && h.logs[dStr].status === 'failed').length);
+        new Chart(ctx, {
+          type: 'line',
+          data: {
+            labels: dates.map(d => d.slice(5)),
+            datasets: [
+              { label: '成功', data: succArr, borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.1)', fill: true, tension: 0.3 },
+              { label: '失敗', data: failArr, borderColor: '#f43f5e', backgroundColor: 'transparent', tension: 0.3 }
+            ]
+          },
+          options: {
+            responsive: true, maintainAspectRatio: false,
+            plugins: { legend: { labels: { color: '#94a3b8' } } },
+            scales: {
+              x: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#94a3b8' } },
+              y: { beginAtZero: true, grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#94a3b8', stepSize: 1 } }
+            }
+          }
+        });
+      }, 40);
+    }
+
+    function renderHabitArchivedTab(container, archivedHabits) {
+      container.innerHTML = `
+        <div class="bg-hub-card border border-hub-border rounded-2xl p-5 shadow-lg space-y-3">
+          <h3 class="text-sm font-bold text-white">終了（アーカイブ）した習慣</h3>
+          ${archivedHabits.length === 0 ? '<p class="text-xs text-slate-400 py-6 text-center">終了した習慣はありません。</p>' : `
+            <div class="space-y-2">
+              ${archivedHabits.map(h => `
+                <div class="flex items-center justify-between p-3 rounded-xl bg-hub-sidebar border border-hub-border">
+                  <div>
+                    <h4 class="font-bold text-slate-300 text-sm">${escapeHtml(h.name)}</h4>
+                    <span class="text-[11px] text-slate-400">${escapeHtml(h.category)}</span>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <button onclick="toggleArchiveHabit('${h.id}')" class="px-3 py-1.5 rounded-lg bg-blue-600/20 text-blue-300 text-xs font-semibold">再開する</button>
+                    <button onclick="deleteHabit('${h.id}')" class="p-1.5 text-slate-400 hover:text-rose-400"><i class="fa-solid fa-trash-can text-xs"></i></button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    // 習慣操作関数
+    function shiftHabitDate(diff) {
+      const d = parseLocalDate(habitState.selectedDate);
+      d.setDate(d.getDate() + diff);
+      habitState.selectedDate = formatDateYMD(d);
+      renderCurrentView();
+    }
+    function setHabitDate(dStr) { if (dStr) { habitState.selectedDate = dStr; renderCurrentView(); } }
+    function switchHabitSubTab(tab) { habitState.subTab = tab; renderCurrentView(); }
+    function setHabitCatFilter(cat) { habitState.catFilter = cat; renderCurrentView(); }
+    function setHabitStatusFilter(st) { habitState.statusFilter = st; renderCurrentView(); }
+    function setHabitTimeFilter(tm) { habitState.timeFilter = tm; renderCurrentView(); }
+    function setHabitSearch(q) { habitState.search = q; renderCurrentView(); }
+    function shiftHabitCalMonth(diff) {
+      let m = habitState.calMonth + diff;
+      let y = habitState.calYear;
+      if (m < 0) { m = 11; y--; } else if (m > 11) { m = 0; y++; }
+      habitState.calMonth = m; habitState.calYear = y;
+      renderCurrentView();
+    }
+    function resetHabitCalMonth() {
+      const now = new Date();
+      habitState.calYear = now.getFullYear();
+      habitState.calMonth = now.getMonth();
+      renderCurrentView();
+    }
+    function setHabitStatus(habitId, dateStr, status) {
+      const h = appData.habits.find(x => x.id === habitId);
+      if (!h) return;
+      if (!h.logs) h.logs = {};
+      const existing = h.logs[dateStr] || { status: null, note: '' };
+      if (existing.status === status) {
+        existing.status = null; // トグル解除
+      } else {
+        existing.status = status;
+        if (status === 'success') confetti({ particleCount: 25, spread: 50, origin: { y: 0.8 } });
+      }
+      h.logs[dateStr] = existing;
+      saveAppData();
+      renderCurrentView();
+    }
+    function toggleArchiveHabit(id) {
+      const h = appData.habits.find(x => x.id === id);
+      if (h) { h.archived = !h.archived; saveAppData(); renderCurrentView(); }
+    }
+    function deleteHabit(id) {
+      if (!confirm('この習慣を完全に削除しますか？')) return;
+      appData.habits = appData.habits.filter(x => x.id !== id);
+      saveAppData();
+      renderCurrentView();
+    }
+
+    // ==========================================
+    // 3. 目標管理ビュー (Horizon 準拠完全版)
+    // ==========================================
+    function renderGoalsView(container) {
+      const activeHz = HORIZONS.find(h => h.id === goalState.activeHorizon) || HORIZONS[0];
+      const list = appData.goals[activeHz.id] || [];
+      const doneCount = list.filter(g => g.completed).length;
+      const pct = list.length > 0 ? Math.round((doneCount / list.length) * 100) : 0;
+
+      container.innerHTML = `
+        <div class="space-y-5">
+          <!-- トップバー：現在の目標 ⇔ 過去の記録 -->
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 class="text-xl sm:text-2xl font-extrabold text-white flex items-center gap-2">
+                <i class="fa-solid fa-compass text-indigo-400"></i> 目標
+              </h2>
+            </div>
+            <div class="inline-flex bg-hub-card p-1 rounded-xl border border-hub-border self-start sm:self-auto">
+              <button onclick="goalState.viewMode='current'; renderCurrentView();" class="px-3.5 py-1.5 rounded-lg text-xs font-bold ${goalState.viewMode==='current'?'bg-indigo-600 text-white':'text-slate-400 hover:text-white'}">目標</button>
+              <button onclick="goalState.viewMode='history'; renderCurrentView();" class="px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 ${goalState.viewMode==='history'?'bg-indigo-600 text-white':'text-slate-400 hover:text-white'}">
+                <span>過去の記録</span>
+                <span class="px-1.5 py-0.2 rounded-full bg-slate-800 text-[10px]">${appData.goalHistory.length}</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="horizon-body-view"></div>
+        </div>
+      `;
+
+      const body = document.getElementById('horizon-body-view');
+      if (goalState.viewMode === 'history') {
+        renderGoalHistoryView(body);
+        return;
+      }
+
+      // 羅針盤（上位目標）データの収集
+      const upperGoals = [];
+      if (['today', 'week', 'month'].includes(activeHz.id)) {
+        (appData.goals.year || []).filter(g => !g.completed).slice(0, 2).forEach(g => upperGoals.push({ label: '今年', title: g.title }));
+        (appData.goals.life || []).filter(g => !g.completed).slice(0, 2).forEach(g => upperGoals.push({ label: '人生', title: g.title }));
+      }
+
+      // フィルタリング
+      const filteredList = list.filter(g => {
+        if (goalState.filter === 'uncompleted' && g.completed) return false;
+        if (goalState.filter === 'starred' && !g.starred) return false;
+        if (goalState.filter === 'due' && !g.dueDate) return false;
+        if (goalState.search && !g.title.toLowerCase().includes(goalState.search.toLowerCase())) return false;
+        return true;
+      });
+
+      // 上位目標の選択肢（新規追加オプション用）
+      const parentOptions = [
+        ...(appData.goals.week || []).map(g => ({ id: g.id, label: `[今週] ${g.title}` })),
+        ...(appData.goals.month || []).map(g => ({ id: g.id, label: `[今月] ${g.title}` })),
+        ...(appData.goals.year || []).map(g => ({ id: g.id, label: `[今年] ${g.title}` })),
+        ...(appData.goals.life || []).map(g => ({ id: g.id, label: `[人生] ${g.title}` }))
+      ];
+
+      body.innerHTML = `
+        <div class="space-y-4">
+          <!-- 5-Horizon スイッチャー -->
+          <div class="grid grid-cols-5 gap-1.5 sm:gap-2.5">
+            ${HORIZONS.map(hz => {
+              const items = appData.goals[hz.id] || [];
+              const dCnt = items.filter(x => x.completed).length;
+              const isAct = hz.id === activeHz.id;
+              return `
+                <button onclick="goalState.activeHorizon='${hz.id}'; renderCurrentView();" class="p-2.5 sm:p-3 rounded-2xl border text-left transition-all ${isAct ? 'bg-hub-card border-indigo-500 shadow-lg shadow-indigo-500/10' : 'bg-hub-card/50 border-hub-border hover:bg-hub-card'}">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold ${isAct ? 'text-white' : 'text-slate-300'}">${hz.label}</span>
+                    <i class="fa-solid ${hz.icon} text-xs ${hz.textClass}"></i>
+                  </div>
+                  <div class="mt-2 text-[11px] font-semibold text-slate-400">${dCnt} / ${items.length}</div>
+                  <div class="w-full bg-slate-800 h-1 rounded-full mt-1.5 overflow-hidden">
+                    <div class="${hz.bgClass} h-full" style="width: ${items.length > 0 ? Math.round((dCnt/items.length)*100) : 0}%"></div>
+                  </div>
+                </button>
+              `;
+            }).join('')}
+          </div>
+
+          <!-- 羅針盤バー (North Star) -->
+          ${(upperGoals.length > 0 && goalState.showNorthStar) ? `
+            <div class="bg-hub-card/70 border border-indigo-500/30 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3">
+              <div class="flex items-center gap-2.5 min-w-0 flex-1 overflow-x-auto no-scrollbar text-xs">
+                <span class="text-[11px] font-bold text-indigo-400 shrink-0"><i class="fa-solid fa-star mr-1"></i>羅針盤</span>
+                <span class="text-slate-600">|</span>
+                ${upperGoals.map(ug => `
+                  <span class="shrink-0 text-slate-300"><span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 mr-1">${ug.label}</span>${escapeHtml(ug.title)}</span>
+                `).join('')}
+              </div>
+              <button onclick="goalState.showNorthStar=false; renderCurrentView();" class="text-slate-400 hover:text-white text-xs"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+          ` : ''}
+
+          <!-- メインワークスペース -->
+          <div class="bg-hub-card border border-hub-border rounded-2xl shadow-xl overflow-hidden">
+            <div class="p-5 border-b border-hub-border">
+              <div class="flex items-center justify-between gap-4">
+                <div class="flex items-center gap-3">
+                  <span class="w-10 h-10 rounded-xl ${activeHz.bgClass} flex items-center justify-center text-white text-base shadow-sm"><i class="fa-solid ${activeHz.icon}"></i></span>
+                  <div>
+                    <h3 class="text-lg font-bold text-white">${activeHz.title}</h3>
+                    <p class="text-xs text-slate-400">${activeHz.subtitle}</p>
+                  </div>
+                </div>
+                <div class="text-right">
+                  <div class="text-2xl font-extrabold text-white">${pct}<span class="text-xs text-slate-400 ml-0.5">%</span></div>
+                  <div class="text-[11px] text-slate-400">${doneCount} / ${list.length} 完了</div>
+                </div>
+              </div>
+              <div class="mt-4 w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                <div class="${activeHz.bgClass} h-full transition-all duration-500" style="width: ${pct}%"></div>
+              </div>
+            </div>
+
+            <!-- クイック追加フォーム -->
+            <div class="p-4 bg-hub-sidebar/40 border-b border-hub-border space-y-2.5">
+              <form onsubmit="handleAddHorizonGoal(event)" class="flex items-center gap-2">
+                <button type="button" onclick="goalState.newStarred=!goalState.newStarred; renderCurrentView();" title="最優先(★)として追加" class="w-10 h-10 rounded-xl bg-hub-card border border-hub-border flex items-center justify-center shrink-0 ${goalState.newStarred ? 'text-amber-400' : 'text-slate-400 hover:text-amber-400'}">
+                  <i class="${goalState.newStarred ? 'fa-solid' : 'fa-regular'} fa-star text-sm"></i>
+                </button>
+                <input type="text" id="new-horizon-goal-input" placeholder="新しい目標を入力して Enter..." required class="flex-1 h-10 px-3.5 bg-hub-card border border-hub-border rounded-xl text-sm text-white placeholder-slate-400 focus:outline-none focus:border-indigo-500">
+                <button type="button" onclick="goalState.showNewOptions=!goalState.showNewOptions; renderCurrentView();" title="期限・上位目標設定" class="w-10 h-10 rounded-xl bg-hub-card border border-hub-border text-slate-400 hover:text-indigo-400 flex items-center justify-center shrink-0">
+                  <i class="fa-solid fa-sliders text-xs"></i>
+                </button>
+                <button type="submit" class="h-10 px-4 bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold rounded-xl flex items-center gap-1.5 shrink-0">
+                  <i class="fa-solid fa-plus text-xs"></i><span class="hidden sm:inline">追加</span>
+                </button>
+              </form>
+
+              ${goalState.showNewOptions ? `
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                  <div class="flex items-center gap-2 bg-hub-card border border-hub-border rounded-xl px-3 py-1.5 text-xs">
+                    <span class="text-slate-400">期限:</span>
+                    <input type="date" id="new-horizon-due" class="flex-1 bg-transparent text-slate-200 focus:outline-none">
+                  </div>
+                  <div class="flex items-center gap-2 bg-hub-card border border-hub-border rounded-xl px-3 py-1.5 text-xs">
+                    <select id="new-horizon-parent" class="flex-1 bg-transparent text-slate-200 focus:outline-none">
+                      <option value="" class="bg-hub-card">上位目標との紐づけ（なし）</option>
+                      ${parentOptions.map(po => `<option value="${po.id}" class="bg-hub-card">${escapeHtml(po.label)}</option>`).join('')}
+                    </select>
+                  </div>
+                </div>
+              ` : ''}
+            </div>
+
+            <!-- フィルター・整理ツールバー -->
+            <div class="px-5 pt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="flex items-center gap-1 flex-wrap">
+                ${[
+                  { k: 'all', l: 'すべて' },
+                  { k: 'uncompleted', l: '未完了' },
+                  { k: 'starred', l: '★ 最優先' },
+                  { k: 'due', l: '期限あり' }
+                ].map(f => `
+                  <button onclick="goalState.filter='${f.k}'; renderCurrentView();" class="px-2.5 py-1 rounded-lg font-semibold ${goalState.filter===f.k ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'}">${f.l}</button>
+                `).join('')}
+              </div>
+              <div class="flex items-center gap-1.5">
+                <input type="text" value="${escapeHtml(goalState.search)}" oninput="goalState.search=this.value; renderCurrentView();" placeholder="絞り込み..." class="w-28 sm:w-36 px-2.5 py-1 bg-hub-sidebar border border-hub-border rounded-lg text-xs text-slate-200">
+                <button onclick="sortHorizonGoals()" class="px-2.5 py-1 rounded-lg bg-hub-sidebar border border-hub-border text-slate-300 hover:text-white" title="未完了・★優先順に整理"><i class="fa-solid fa-arrow-down-wide-short mr-1"></i>整理</button>
+              </div>
+            </div>
+
+            <!-- 目標リスト -->
+            <div class="p-4 sm:p-5 space-y-2.5">
+              ${filteredList.length === 0 ? `
+                <div class="py-10 text-center text-slate-400">
+                  <i class="fa-regular fa-pen-to-square text-2xl mb-2 text-slate-600"></i>
+                  <p class="text-sm font-semibold text-slate-300">目標が登録されていません</p>
+                  <p class="text-xs mt-1">上の入力欄から追加してみましょう。</p>
+                </div>
+              ` : filteredList.map(g => `
+                <div class="flex items-center justify-between p-3.5 rounded-xl bg-hub-sidebar border ${g.completed ? 'border-hub-border/40 opacity-60' : 'border-hub-border'} hover:border-slate-500 transition-all">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <input type="checkbox" ${g.completed ? 'checked' : ''} onchange="toggleHorizonGoal('${activeHz.id}', '${g.id}')" class="w-5 h-5 rounded text-indigo-500 bg-slate-800 border-slate-700 cursor-pointer shrink-0">
+                    <div class="min-w-0">
+                      <p class="text-sm font-semibold ${g.completed ? 'line-through text-slate-400' : 'text-white'}">${escapeHtml(g.title)}</p>
+                      <div class="flex items-center gap-2 text-[11px] text-slate-400 mt-0.5 flex-wrap">
+                        ${g.dueDate ? `<span><i class="fa-regular fa-calendar mr-1"></i>${g.dueDate}</span>` : ''}
+                        ${g.parentId ? `<span class="text-indigo-300"><i class="fa-solid fa-link mr-1"></i>紐づけあり</span>` : ''}
+                      </div>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <button onclick="toggleHorizonStar('${activeHz.id}', '${g.id}')" class="p-1.5 ${g.starred ? 'text-amber-400' : 'text-slate-500 hover:text-amber-400'}">
+                      <i class="${g.starred ? 'fa-solid' : 'fa-regular'} fa-star text-xs"></i>
+                    </button>
+                    <button onclick="deleteHorizonGoal('${activeHz.id}', '${g.id}')" class="p-1.5 text-slate-500 hover:text-rose-400">
+                      <i class="fa-solid fa-trash-can text-xs"></i>
+                    </button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+
+            <!-- 振り返りメモ & 締め切り保存フッター -->
+            <div class="p-5 bg-hub-sidebar/50 border-t border-hub-border space-y-3">
+              <div>
+                <label class="text-xs font-semibold text-slate-300 flex items-center gap-1.5 mb-1.5">
+                  <i class="fa-regular fa-note-sticky text-indigo-400"></i> ${activeHz.label}の振り返りメモ
+                </label>
+                <textarea rows="2" oninput="saveHorizonNote('${activeHz.id}', this.value)" placeholder="できたこと、気づき、次への一言メモ..." class="w-full px-3.5 py-2.5 bg-hub-card border border-hub-border rounded-xl text-xs sm:text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500">${escapeHtml(appData.goalNotes[activeHz.id] || '')}</textarea>
+              </div>
+              <div class="flex justify-end">
+                <button onclick="archiveHorizonPeriod('${activeHz.id}')" class="px-4 py-2 rounded-xl bg-hub-card hover:bg-hub-cardHover border border-hub-border text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                  <i class="fa-solid fa-box-archive text-amber-400"></i> 締め切って保存
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderGoalHistoryView(container) {
+      const filtered = appData.goalHistory.filter(h => {
+        if (goalState.historyFilterHorizon !== 'all' && h.horizonId !== goalState.historyFilterHorizon) return false;
+        if (goalState.historySearch) {
+          const q = goalState.historySearch.toLowerCase();
+          const inNote = (h.note || '').toLowerCase().includes(q);
+          const inGoals = (h.goals || []).some(g => g.title.toLowerCase().includes(q));
+          if (!inNote && !inGoals && !h.periodLabel.toLowerCase().includes(q)) return false;
+        }
+        return true;
+      });
+
+      container.innerHTML = `
+        <div class="space-y-4">
+          <div class="bg-hub-card border border-hub-border rounded-2xl p-4 flex flex-col sm:flex-row gap-2">
+            <select onchange="goalState.historyFilterHorizon=this.value; renderCurrentView();" class="sm:w-44 px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-xs text-slate-200">
+              <option value="all" ${goalState.historyFilterHorizon==='all'?'selected':''}>すべての期間</option>
+              ${HORIZONS.map(hz => `<option value="${hz.id}" ${goalState.historyFilterHorizon===hz.id?'selected':''}>${hz.title}</option>`).join('')}
+            </select>
+            <input type="text" value="${escapeHtml(goalState.historySearch)}" oninput="goalState.historySearch=this.value; renderCurrentView();" placeholder="目標・メモを検索..." class="flex-1 px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-xs text-slate-200">
+          </div>
+
+          ${filtered.length === 0 ? `
+            <div class="text-center py-12 bg-hub-card border border-dashed border-hub-border rounded-2xl text-slate-400 text-xs">
+              保存された過去の記録はまだありません。「今すぐ締め切って保存」を押すとここに履歴が残ります。
+            </div>
+          ` : filtered.map(h => `
+            <div class="bg-hub-card border border-hub-border rounded-2xl p-5 shadow-md space-y-3">
+              <div class="flex items-center justify-between border-b border-hub-border pb-2.5">
+                <div class="flex items-center gap-2">
+                  <span class="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-xs font-bold">${escapeHtml(h.periodLabel)}</span>
+                  <span class="text-xs text-slate-400">保存日: ${h.archivedAt}</span>
+                </div>
+                <span class="text-sm font-extrabold text-emerald-400">${h.rate}% 達成 (${h.completedCount}/${h.totalCount})</span>
+              </div>
+              <div class="space-y-1.5 text-xs">
+                ${(h.goals || []).map(g => `
+                  <div class="flex items-center gap-2 ${g.completed ? 'text-slate-300' : 'text-slate-500'}">
+                    <i class="fa-solid ${g.completed ? 'fa-circle-check text-emerald-400' : 'fa-circle text-slate-600'}"></i>
+                    <span>${escapeHtml(g.title)}</span>
+                  </div>
+                `).join('')}
+              </div>
+              ${h.note ? `<div class="p-3 rounded-xl bg-hub-sidebar text-xs text-slate-300 border border-hub-border"><i class="fa-regular fa-note-sticky text-indigo-400 mr-1.5"></i>${escapeHtml(h.note)}</div>` : ''}
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    function handleAddHorizonGoal(e) {
+      e.preventDefault();
+      const input = document.getElementById('new-horizon-goal-input');
+      const title = input.value.trim();
+      if (!title) return;
+      const dueEl = document.getElementById('new-horizon-due');
+      const parentEl = document.getElementById('new-horizon-parent');
+
+      if (!appData.goals[goalState.activeHorizon]) appData.goals[goalState.activeHorizon] = [];
+      appData.goals[goalState.activeHorizon].unshift({
+        id: 'hg_' + Date.now(),
+        title,
+        completed: false,
+        starred: goalState.newStarred,
+        dueDate: dueEl ? dueEl.value : '',
+        parentId: parentEl ? parentEl.value : '',
+        createdAt: getTodayStr()
+      });
+      goalState.newStarred = false;
+      saveAppData();
+      renderCurrentView();
+    }
+    function toggleHorizonGoal(hzId, id) {
+      const g = (appData.goals[hzId] || []).find(x => x.id === id);
+      if (g) {
+        g.completed = !g.completed;
+        if (g.completed) confetti({ particleCount: 30, spread: 60 });
+        saveAppData();
+        renderCurrentView();
+      }
+    }
+    function toggleHorizonStar(hzId, id) {
+      const g = (appData.goals[hzId] || []).find(x => x.id === id);
+      if (g) { g.starred = !g.starred; saveAppData(); renderCurrentView(); }
+    }
+    function deleteHorizonGoal(hzId, id) {
+      appData.goals[hzId] = (appData.goals[hzId] || []).filter(x => x.id !== id);
+      saveAppData();
+      renderCurrentView();
+    }
+    function sortHorizonGoals() {
+      const list = appData.goals[goalState.activeHorizon] || [];
+      list.sort((a, b) => {
+        if (a.completed !== b.completed) return a.completed ? 1 : -1;
+        if (a.starred !== b.starred) return a.starred ? -1 : 1;
+        if (a.dueDate && b.dueDate) return a.dueDate.localeCompare(b.dueDate);
+        return 0;
+      });
+      saveAppData();
+      renderCurrentView();
+    }
+    function saveHorizonNote(hzId, val) {
+      appData.goalNotes[hzId] = val;
+      saveAppData();
+    }
+    function archiveHorizonPeriod(hzId) {
+      const list = appData.goals[hzId] || [];
+      const note = appData.goalNotes[hzId] || '';
+      if (list.length === 0 && !note.trim()) return alert('保存する目標またはメモがありません');
+      if (!confirm('現在の目標とメモを「過去の記録」に保存し、現在のリストをクリアしますか？')) return;
+
+      const hz = HORIZONS.find(x => x.id === hzId);
+      const done = list.filter(g => g.completed).length;
+      const rate = list.length > 0 ? Math.round((done / list.length) * 100) : 0;
+
+      appData.goalHistory.unshift({
+        id: 'gh_' + Date.now(),
+        horizonId: hzId,
+        periodLabel: hz ? hz.title : hzId,
+        archivedAt: getTodayStr(),
+        completedCount: done,
+        totalCount: list.length,
+        rate,
+        goals: JSON.parse(JSON.stringify(list)),
+        note
+      });
+      appData.goals[hzId] = [];
+      appData.goalNotes[hzId] = '';
+      saveAppData();
+      renderCurrentView();
+    }
+
+    // ==========================================
+    // 4. 健康・筋トレ・栄養ビュー
+    // ==========================================
+    function renderHealthView(container) {
+      const today = getTodayStr();
+      const yesterday = getOffsetDateStr(-1);
+      const currentLog = appData.healthLogs[today] || { weight: '', sleepHours: '', calories: 0, burnedCalories: null, protein: 0, workout: [], memo: '' };
+      const yesterdayLog = appData.healthLogs[yesterday] || { weight: '', sleepHours: '', calories: 0, burnedCalories: null, protein: 0, workout: [], memo: '' };
+      const calRate = appData.user.targetCalories > 0 ? Math.min(100, Math.round(((currentLog.calories || 0) / appData.user.targetCalories) * 100)) : 0;
+      const proRate = appData.user.targetProtein > 0 ? Math.min(100, Math.round(((currentLog.protein || 0) / appData.user.targetProtein) * 100)) : 0;
+
+      const todayBalance = getCalorieBalance(currentLog);
+      const yesterdayBalance = getCalorieBalance(yesterdayLog);
+      const recentDates = getRecentDateStrs(7).reverse();
+
+      const renderBalanceCard = (title, dateStr, log, balance, badgeText, editAction) => {
+        const intake = log.calories || 0;
+        const hasBurned = log.burnedCalories !== null && log.burnedCalories !== undefined && log.burnedCalories !== '';
+        const burnedText = hasBurned ? `${log.burnedCalories} kcal` : '未入力';
+        const balColor = balance === null ? 'text-slate-400' : balance <= 0 ? 'text-emerald-400' : 'text-rose-400';
+        const balHint = balance === null
+          ? '消費カロリーを入力すると自動計算されます'
+          : balance < 0
+            ? `アンダー (${Math.abs(balance)} kcal 消費優勢)`
+            : balance > 0
+              ? `オーバー (+${balance} kcal 摂取優勢)`
+              : 'プラマイゼロ (±0 kcal)';
+        return `
+          <div class="bg-hub-card border border-hub-border rounded-2xl p-5 shadow-lg flex flex-col justify-between gap-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-bold text-white">${title}</span>
+                <span class="px-2 py-0.5 rounded-full bg-slate-800 border border-hub-border text-[10px] text-slate-300">${badgeText} (${dateStr.slice(5)})</span>
+              </div>
+              <button onclick="${editAction}" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-hub-border text-[11px] text-slate-200 flex items-center gap-1">
+                <i class="fa-solid fa-pen text-[10px]"></i> 編集
+              </button>
+            </div>
+            <div class="flex items-baseline justify-between gap-4">
+              <div>
+                <div class="text-[11px] text-slate-400">カロリー収支 (摂取 - 消費)</div>
+                <div class="text-2xl sm:text-3xl font-extrabold ${balColor} mt-0.5">${formatSignedKcal(balance)}</div>
+              </div>
+              <div class="text-right text-xs space-y-1">
+                <div class="text-slate-400">摂取: <b class="text-amber-400">${intake} kcal</b></div>
+                <div class="text-slate-400">消費: <b class="${hasBurned ? 'text-cyan-300' : 'text-slate-500'}">${burnedText}</b></div>
+              </div>
+            </div>
+            <div class="text-[11px] text-slate-400 pt-2 border-t border-hub-border/60">${balHint}</div>
+          </div>
+        `;
+      };
+
+      container.innerHTML = `
+        <div class="space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h2 class="text-xl sm:text-2xl font-extrabold text-white flex items-center gap-2"><i class="fa-solid fa-heart-pulse text-rose-400"></i> 健康・筋トレ</h2>
+              <p class="text-xs text-slate-400 mt-1">朝は「昨日の消費Cal・体重・睡眠」、夜は「摂取Cal・たんぱく質」をサクッと記録できます。</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button onclick="openHealthModal('morning')" class="px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-bold text-xs shadow-lg shadow-amber-500/20 flex items-center gap-1.5">
+                <i class="fa-solid fa-sun"></i> 朝の記録
+              </button>
+              <button onclick="openHealthModal('night')" class="px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-semibold text-xs shadow-lg shadow-indigo-600/20 flex items-center gap-1.5">
+                <i class="fa-solid fa-moon"></i> 夜の記録
+              </button>
+              <button onclick="openHealthModal('date', '${yesterday}')" class="px-3.5 py-2.5 rounded-xl bg-hub-cardHover border border-hub-border hover:border-slate-400 text-white font-semibold text-xs flex items-center gap-1.5">
+                <i class="fa-solid fa-calendar-day text-cyan-400"></i> 日付指定
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="bg-hub-card border border-hub-border rounded-2xl p-5 shadow-lg">
+              <div class="flex items-center justify-between text-xs text-slate-400"><span>今朝の体重</span><i class="fa-solid fa-weight-scale text-blue-400"></i></div>
+              <div class="mt-3 flex items-baseline gap-1.5"><span class="text-3xl font-extrabold text-white">${currentLog.weight || '--'}</span><span class="text-xs text-slate-400">kg</span></div>
+              <div class="mt-2 text-[11px] text-slate-400">目標 ${appData.user.targetWeight}kg</div>
+            </div>
+            <div class="bg-hub-card border border-hub-border rounded-2xl p-5 shadow-lg">
+              <div class="flex items-center justify-between text-xs text-slate-400"><span>今朝の睡眠</span><i class="fa-solid fa-moon text-indigo-400"></i></div>
+              <div class="mt-3 flex items-baseline gap-1.5"><span class="text-3xl font-extrabold text-white">${currentLog.sleepHours || '--'}</span><span class="text-xs text-slate-400">h</span></div>
+              <div class="mt-2 text-[11px] text-slate-400">目標 ${appData.user.targetSleep}h</div>
+            </div>
+            <div class="bg-hub-card border border-hub-border rounded-2xl p-5 shadow-lg">
+              <div class="flex items-center justify-between text-xs text-slate-400"><span>今日の摂取カロリー</span><i class="fa-solid fa-fire text-amber-400"></i></div>
+              <div class="mt-3 flex items-baseline gap-1.5"><span class="text-3xl font-extrabold text-amber-400">${currentLog.calories || 0}</span><span class="text-[11px] text-slate-400">/ ${appData.user.targetCalories}</span></div>
+              <div class="w-full bg-slate-800 rounded-full h-1.5 mt-3 overflow-hidden"><div class="bg-amber-400 h-1.5 rounded-full" style="width: ${calRate}%"></div></div>
+            </div>
+            <div class="bg-hub-card border border-hub-border rounded-2xl p-5 shadow-lg">
+              <div class="flex items-center justify-between text-xs text-slate-400"><span>今日のたんぱく質</span><i class="fa-solid fa-dna text-emerald-400"></i></div>
+              <div class="mt-3 flex items-baseline gap-1.5"><span class="text-3xl font-extrabold text-emerald-400">${currentLog.protein || 0}</span><span class="text-[11px] text-slate-400">/ ${appData.user.targetProtein}g</span></div>
+              <div class="w-full bg-slate-800 rounded-full h-1.5 mt-3 overflow-hidden"><div class="bg-emerald-400 h-1.5 rounded-full" style="width: ${proRate}%"></div></div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            ${renderBalanceCard('昨日のカロリー収支', yesterday, yesterdayLog, yesterdayBalance, '昨日', `openHealthModal('date', '${yesterday}')`)}
+            ${renderBalanceCard('今日のカロリー収支', today, currentLog, todayBalance, '今日', `openHealthModal('date', '${today}')`)}
+          </div>
+
+          <div class="bg-hub-card border border-hub-border rounded-2xl p-5 shadow-xl space-y-5">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-hub-border">
+              <div class="flex items-center gap-2"><i class="fa-solid fa-dumbbell text-rose-400"></i><h3 class="font-bold text-white text-base">本日の筋トレメニュー (${today})</h3></div>
+              <button onclick="openWorkoutAddModal()" class="self-start sm:self-auto px-3 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30 text-xs font-semibold flex items-center gap-1.5">
+                <i class="fa-solid fa-plus text-xs"></i> 種目を追加
+              </button>
+            </div>
+            <div>
+              ${(!currentLog.workout || currentLog.workout.length === 0) ? `
+                <div class="text-center py-6 text-slate-400">
+                  <i class="fa-solid fa-dumbbell text-2xl text-slate-600 mb-2"></i>
+                  <p class="text-xs">今日の筋トレ記録はまだありません</p>
+                  <button onclick="openWorkoutAddModal()" class="mt-2 text-xs text-rose-400 hover:underline">筋トレ種目を記録する</button>
+                </div>
+              ` : `
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                  ${currentLog.workout.map((w, idx) => `
+                    <div class="p-4 rounded-xl bg-hub-sidebar border border-hub-border">
+                      <div class="flex items-center justify-between">
+                        <span class="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[10px] font-bold">${escapeHtml(w.part)}</span>
+                        <button onclick="deleteWorkoutItem(${idx}, '${today}')" class="text-slate-400 hover:text-rose-400 text-xs"><i class="fa-solid fa-trash-can"></i></button>
+                      </div>
+                      <h4 class="font-bold text-white text-sm mt-2">${escapeHtml(w.exercise)}</h4>
+                      <div class="mt-3 flex items-center justify-between text-xs text-slate-300 bg-slate-900/60 p-2 rounded-lg">
+                        <span>重量: <b class="text-white">${w.weight}</b> kg</span>
+                        <span>回数: <b class="text-white">${w.reps}</b> reps</span>
+                        <span>セット: <b class="text-white">${w.sets}</b> sets</span>
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              `}
+            </div>
+
+            <div class="pt-4 border-t border-hub-border space-y-4">
+              <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <h4 class="font-bold text-white text-sm flex items-center gap-2">
+                  <i class="fa-solid fa-clock-rotate-left text-rose-400"></i> 筋トレ記録履歴
+                </h4>
+                <div class="flex flex-wrap items-center gap-2">
+                  <input type="text" id="workout-search-input" value="${escapeHtml(workoutFilterState.query)}" oninput="setWorkoutSearchQuery(this.value)" placeholder="種目名で絞り込み..." class="px-3 py-1.5 bg-hub-sidebar border border-hub-border rounded-xl text-xs text-slate-100 placeholder-slate-500 w-44">
+                  <select id="workout-part-filter" onchange="setWorkoutPartFilter(this.value)" class="px-3 py-1.5 bg-hub-sidebar border border-hub-border rounded-xl text-xs text-slate-100">
+                    ${['ALL', '胸', '背中', '脚', '肩', '腕', '腹筋', '有酸素'].map(p => `<option value="${p}" ${workoutFilterState.part === p ? 'selected' : ''}>${p === 'ALL' ? 'すべての部位' : p}</option>`).join('')}
+                  </select>
+                </div>
+              </div>
+              <div id="workout-history-container">${renderWorkoutHistoryHtml()}</div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div class="bg-hub-card border border-hub-border rounded-2xl p-5 shadow-xl">
+              <h3 class="font-bold text-white text-base mb-4 flex items-center gap-2"><i class="fa-solid fa-chart-line text-blue-400"></i> 直近7日間の体重 & 睡眠推移</h3>
+              <div class="h-64 w-full"><canvas id="healthTrendChart"></canvas></div>
+            </div>
+            <div class="bg-hub-card border border-hub-border rounded-2xl p-5 shadow-xl">
+              <h3 class="font-bold text-white text-base mb-4 flex items-center gap-2"><i class="fa-solid fa-scale-balanced text-amber-400"></i> 直近7日間のカロリー & 収支推移</h3>
+              <div class="h-64 w-full"><canvas id="healthCalorieChart"></canvas></div>
+            </div>
+          </div>
+
+          <div class="bg-hub-card border border-hub-border rounded-2xl p-5 shadow-xl">
+            <div class="flex items-center justify-between mb-4">
+              <h3 class="font-bold text-white text-base flex items-center gap-2"><i class="fa-solid fa-table-list text-cyan-400"></i> 直近7日間の健康ログ</h3>
+              <span class="text-[11px] text-slate-400">各行から前日や過去分の編集ができます</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs text-left">
+                <thead>
+                  <tr class="text-slate-400 border-b border-hub-border">
+                    <th class="py-2 pr-3 font-medium">日付</th>
+                    <th class="py-2 px-3 font-medium">体重</th>
+                    <th class="py-2 px-3 font-medium">睡眠</th>
+                    <th class="py-2 px-3 font-medium">摂取Cal</th>
+                    <th class="py-2 px-3 font-medium">消費Cal</th>
+                    <th class="py-2 px-3 font-medium">カロリー収支</th>
+                    <th class="py-2 px-3 font-medium">たんぱく質</th>
+                    <th class="py-2 pl-3 text-right font-medium">操作</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-hub-border/50">
+                  ${recentDates.map(d => {
+                    const log = appData.healthLogs[d] || {};
+                    const bal = getCalorieBalance(log);
+                    const tag = d === today ? '<span class="ml-1.5 px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300 text-[10px]">今日</span>'
+                              : d === yesterday ? '<span class="ml-1.5 px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px]">昨日</span>'
+                              : '';
+                    const balCls = bal === null ? 'text-slate-500' : bal <= 0 ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold';
+                    const hasBurned = log.burnedCalories !== null && log.burnedCalories !== undefined && log.burnedCalories !== '';
+                    return `
+                      <tr class="hover:bg-hub-sidebar/60 transition-colors">
+                        <td class="py-2.5 pr-3 text-white whitespace-nowrap">${formatDisplayDate(d)}${tag}</td>
+                        <td class="py-2.5 px-3 text-slate-200">${log.weight ? `${log.weight}kg` : '--'}</td>
+                        <td class="py-2.5 px-3 text-slate-200">${log.sleepHours ? `${log.sleepHours}h` : '--'}</td>
+                        <td class="py-2.5 px-3 text-amber-400">${log.calories ? `${log.calories}kcal` : '--'}</td>
+                        <td class="py-2.5 px-3 text-cyan-300">${hasBurned ? `${log.burnedCalories}kcal` : '--'}</td>
+                        <td class="py-2.5 px-3 ${balCls}">${formatSignedKcal(bal)}</td>
+                        <td class="py-2.5 px-3 text-emerald-400">${log.protein ? `${log.protein}g` : '--'}</td>
+                        <td class="py-2.5 pl-3 text-right">
+                          <button onclick="openHealthModal('date', '${d}')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-hub-border text-slate-200 text-[11px]">編集</button>
+                        </td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+      setTimeout(initHealthChart, 50);
+    }
+
+    function initHealthChart() {
+      const dates = getRecentDateStrs(7);
+      const ctx = document.getElementById('healthTrendChart');
+      if (ctx) {
+        new Chart(ctx, {
+          type: 'line',
+          data: {
+            labels: dates.map(d => d.slice(5)),
+            datasets: [
+              { label: '体重 (kg)', data: dates.map(d => (appData.healthLogs[d] && appData.healthLogs[d].weight) || null), borderColor: '#3b82f6', yAxisID: 'y', tension: 0.3 },
+              { label: '睡眠 (時間)', data: dates.map(d => (appData.healthLogs[d] && appData.healthLogs[d].sleepHours) || null), borderColor: '#8b5cf6', yAxisID: 'y1', borderDash: [5, 5], tension: 0.3 }
+            ]
+          },
+          options: {
+            responsive: true, maintainAspectRatio: false,
+            plugins: { legend: { labels: { color: '#94a3b8' } } },
+            scales: {
+              x: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#94a3b8' } },
+              y: { position: 'left', grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#3b82f6' } },
+              y1: { position: 'right', grid: { drawOnChartArea: false }, ticks: { color: '#8b5cf6' } }
+            }
+          }
+        });
+      }
+
+      const calCtx = document.getElementById('healthCalorieChart');
+      if (calCtx) {
+        new Chart(calCtx, {
+          type: 'bar',
+          data: {
+            labels: dates.map(d => d.slice(5)),
+            datasets: [
+              { label: '摂取 (kcal)', data: dates.map(d => (appData.healthLogs[d] && appData.healthLogs[d].calories) || null), backgroundColor: 'rgba(251, 191, 36, 0.7)', borderRadius: 4, yAxisID: 'y' },
+              { label: '消費 (kcal)', data: dates.map(d => {
+                const l = appData.healthLogs[d];
+                return (l && l.burnedCalories !== null && l.burnedCalories !== undefined && l.burnedCalories !== '') ? Number(l.burnedCalories) : null;
+              }), backgroundColor: 'rgba(34, 211, 238, 0.7)', borderRadius: 4, yAxisID: 'y' },
+              { label: '収支 (kcal)', type: 'line', data: dates.map(d => getCalorieBalance(appData.healthLogs[d])), borderColor: '#10b981', backgroundColor: '#10b981', tension: 0.25, yAxisID: 'y1' }
+            ]
+          },
+          options: {
+            responsive: true, maintainAspectRatio: false,
+            plugins: { legend: { labels: { color: '#94a3b8' } } },
+            scales: {
+              x: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#94a3b8' } },
+              y: { position: 'left', beginAtZero: true, grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#fbbf24' } },
+              y1: { position: 'right', grid: { drawOnChartArea: false }, ticks: { color: '#10b981' } }
+            }
+          }
+        });
+      }
+    }
+
+    // ==========================================
+    // 5. ToDo / カレンダー / 家計 / 日記 / 自己 / 設定
+    // ==========================================
+    function renderTasksView(container) {
+      const pending = appData.tasks.filter(t => !t.completed);
+      const completed = appData.tasks.filter(t => t.completed);
+      container.innerHTML = `
+        <div class="space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h2 class="text-xl sm:text-2xl font-extrabold text-white flex items-center gap-2"><i class="fa-solid fa-list-check text-cyan-400"></i> ToDo</h2>
+            </div>
+            <button onclick="openTaskModal()" class="self-start sm:self-auto px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-xs sm:text-sm flex items-center gap-2"><i class="fa-solid fa-plus text-xs"></i> タスクを追加</button>
+          </div>
+          <div class="bg-hub-card border border-hub-border rounded-2xl p-5 shadow-lg">
+            <h3 class="font-bold text-white text-base mb-4">未完了 (${pending.length})</h3>
+            ${pending.length === 0 ? '<p class="text-xs text-slate-400 py-6 text-center">未完了のタスクはありません</p>' : `
+              <div class="space-y-2.5">
+                ${pending.map(t => `
+                  <div class="flex items-center justify-between p-3.5 rounded-xl bg-hub-sidebar border border-hub-border">
+                    <div class="flex items-center gap-3 min-w-0">
+                      <input type="checkbox" onchange="toggleTaskDone('${t.id}')" class="w-5 h-5 rounded text-blue-600 bg-slate-800 border-slate-700 cursor-pointer">
+                      <div class="min-w-0">
+                        <p class="text-sm font-semibold text-slate-100 truncate">${escapeHtml(t.title)}</p>
+                        <div class="flex items-center gap-2 text-[11px] text-slate-400 mt-1">
+                          <span class="px-1.5 rounded bg-slate-800">${escapeHtml(t.category)}</span>
+                          ${t.dueDate ? `<span>期日: ${t.dueDate}</span>` : ''}
+                        </div>
+                      </div>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                      <span class="text-[10px] font-bold px-2 py-0.5 rounded ${t.priority==='high'?'bg-rose-500/20 text-rose-300':'bg-slate-800 text-slate-400'}">${t.priority}</span>
+                      <button onclick="deleteTask('${t.id}')" class="text-slate-400 hover:text-rose-400 p-1"><i class="fa-solid fa-trash-can text-xs"></i></button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            `}
+          </div>
+          ${completed.length > 0 ? `
+            <div class="bg-hub-card border border-hub-border rounded-2xl p-5 opacity-75">
+              <h3 class="font-bold text-slate-400 text-sm mb-3">完了済み (${completed.length})</h3>
+              <div class="space-y-2">
+                ${completed.map(t => `
+                  <div class="flex items-center justify-between p-2.5 rounded-xl bg-hub-sidebar/40 border border-hub-border text-xs">
+                    <div class="flex items-center gap-2 line-through text-slate-500">
+                      <input type="checkbox" checked onchange="toggleTaskDone('${t.id}')" class="w-4 h-4 rounded">
+                      <span>${escapeHtml(t.title)}</span>
+                    </div>
+                    <button onclick="deleteTask('${t.id}')" class="text-slate-500 hover:text-rose-400"><i class="fa-solid fa-trash-can text-xs"></i></button>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    function renderCalendarView(container) {
+      container.innerHTML = `
+        <div class="space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h2 class="text-xl sm:text-2xl font-extrabold text-white flex items-center gap-2"><i class="fa-solid fa-calendar-days text-blue-400"></i> カレンダー & Googleカレンダー連携</h2>
+              <p class="text-xs sm:text-sm text-slate-400 mt-1">Googleカレンダーとの同期、および予定管理</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <a href="https://calendar.google.com" target="_blank" rel="noopener" class="px-3.5 py-2 rounded-xl bg-hub-card border border-hub-border hover:border-slate-500 text-xs font-semibold text-slate-200 flex items-center gap-2"><i class="fa-brands fa-google text-blue-400"></i> Googleカレンダーを開く</a>
+              <button onclick="openCalendarEventModal()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs flex items-center gap-1.5"><i class="fa-solid fa-plus text-xs"></i> 予定を追加</button>
+            </div>
+          </div>
+
+          <div class="bg-hub-card border border-hub-border rounded-2xl p-5 shadow-lg">
+            <h3 class="font-bold text-white text-sm mb-2 flex items-center gap-2"><i class="fa-solid fa-link text-blue-400"></i> Googleカレンダー連携 (iCal URL)</h3>
+            <div class="flex flex-col sm:flex-row gap-2">
+              <input type="url" id="gcal-url-input" value="${escapeHtml(appData.gcalUrl || '')}" placeholder="https://calendar.google.com/calendar/ical/.../basic.ics" class="flex-1 px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-xs text-slate-200">
+              <button onclick="saveGCalSync()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white shrink-0">URLを保存</button>
+            </div>
+          </div>
+
+          <div class="bg-hub-card border border-hub-border rounded-2xl p-5 shadow-lg">
+            <h3 class="font-bold text-white text-base mb-4">予定一覧</h3>
+            ${appData.calendarEvents.length === 0 ? '<p class="text-xs text-slate-400 py-6 text-center">登録されている予定はありません</p>' : `
+              <div class="space-y-3">
+                ${appData.calendarEvents.map(e => `
+                  <div class="flex items-center justify-between p-3.5 rounded-xl bg-hub-sidebar border border-hub-border">
+                    <div class="flex items-center gap-3">
+                      <div class="w-2.5 h-10 rounded-full bg-${e.color || 'blue'}-500"></div>
+                      <div>
+                        <h4 class="font-bold text-white text-sm">${escapeHtml(e.title)}</h4>
+                        <p class="text-xs text-slate-400 mt-0.5">${e.date} ${e.time || ''}</p>
+                      </div>
+                    </div>
+                    <button onclick="deleteCalendarEvent('${e.id}')" class="text-slate-400 hover:text-rose-400 p-1"><i class="fa-solid fa-trash-can text-xs"></i></button>
+                  </div>
+                `).join('')}
+              </div>
+            `}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderFinanceView(container) {
+      const totalExpense = appData.finance.filter(f => f.type === 'expense').reduce((s, f) => s + (f.amount || 0), 0);
+      const totalIncome = appData.finance.filter(f => f.type === 'income').reduce((s, f) => s + (f.amount || 0), 0);
+      container.innerHTML = `
+        <div class="space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h2 class="text-xl sm:text-2xl font-extrabold text-white flex items-center gap-2"><i class="fa-solid fa-wallet text-amber-400"></i> 家計簿</h2>
+            </div>
+            <button onclick="openFinanceModal()" class="self-start sm:self-auto px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-semibold text-xs sm:text-sm flex items-center gap-2"><i class="fa-solid fa-plus text-xs"></i> 支出・収入を記録</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div class="bg-hub-card border border-hub-border rounded-2xl p-5"><span class="text-xs text-slate-400">総収入</span><p class="text-2xl font-extrabold text-emerald-400 mt-2">¥${totalIncome.toLocaleString()}</p></div>
+            <div class="bg-hub-card border border-hub-border rounded-2xl p-5"><span class="text-xs text-slate-400">総支出</span><p class="text-2xl font-extrabold text-rose-400 mt-2">¥${totalExpense.toLocaleString()}</p></div>
+            <div class="bg-hub-card border border-hub-border rounded-2xl p-5"><span class="text-xs text-slate-400">収支差額</span><p class="text-2xl font-extrabold text-blue-400 mt-2">¥${(totalIncome - totalExpense).toLocaleString()}</p></div>
+          </div>
+          <div class="bg-hub-card border border-hub-border rounded-2xl p-5">
+            <h3 class="font-bold text-white text-base mb-4">取引履歴</h3>
+            ${appData.finance.length === 0 ? '<p class="text-xs text-slate-400 py-6 text-center">取引記録はまだありません</p>' : `
+              <div class="space-y-2">
+                ${appData.finance.map(f => `
+                  <div class="flex items-center justify-between p-3 rounded-xl bg-hub-sidebar border border-hub-border">
+                    <div class="flex items-center gap-3">
+                      <div class="w-8 h-8 rounded-lg flex items-center justify-center text-xs ${f.type==='income'?'bg-emerald-500/20 text-emerald-400':'bg-rose-500/20 text-rose-400'}">
+                        <i class="fa-solid ${f.type==='income'?'fa-arrow-down':'fa-arrow-up'}"></i>
+                      </div>
+                      <div>
+                        <h4 class="font-bold text-white text-xs sm:text-sm">${escapeHtml(f.memo || f.category)}</h4>
+                        <p class="text-[11px] text-slate-400">${f.date} · ${escapeHtml(f.category)}</p>
+                      </div>
+                    </div>
+                    <div class="flex items-center gap-3">
+                      <span class="font-extrabold text-sm ${f.type==='income'?'text-emerald-400':'text-slate-100'}">${f.type==='income'?'+':'-'}¥${(f.amount||0).toLocaleString()}</span>
+                      <button onclick="deleteFinance('${f.id}')" class="text-slate-400 hover:text-rose-400"><i class="fa-solid fa-trash-can text-xs"></i></button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            `}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderDiaryView(container) {
+      const moodIcons = { 5: '😄 とても良い', 4: '🙂 良い', 3: '😐 普通', 2: '🙁 微妙', 1: '😫 疲れた' };
+      container.innerHTML = `
+        <div class="space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h2 class="text-xl sm:text-2xl font-extrabold text-white flex items-center gap-2"><i class="fa-solid fa-book-open text-purple-400"></i> 日記 (Journal)</h2>
+              <p class="text-xs sm:text-sm text-slate-400 mt-1">日々の感情・感謝・学びを振り返る内省スペース</p>
+            </div>
+            <button onclick="openDiaryModal()" class="self-start sm:self-auto px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-semibold text-xs sm:text-sm flex items-center gap-2"><i class="fa-solid fa-pen-nib text-xs"></i> 今日の日記を書く</button>
+          </div>
+          ${appData.diary.length === 0 ? '<div class="bg-hub-card border border-dashed border-hub-border rounded-2xl p-10 text-center text-xs text-slate-400">まだ日記が書かれていません</div>' : `
+            <div class="space-y-4">
+              ${appData.diary.map(d => `
+                <div class="bg-hub-card border border-hub-border rounded-2xl p-5 shadow-lg">
+                  <div class="flex items-center justify-between pb-3 border-b border-hub-border">
+                    <div class="flex items-center gap-2.5">
+                      <span class="text-xs font-semibold px-2.5 py-1 rounded-full bg-purple-500/20 text-purple-300">${d.date}</span>
+                      <span class="text-xs text-slate-300">${moodIcons[d.mood] || '🙂'}</span>
+                    </div>
+                    <button onclick="deleteDiary('${d.id}')" class="text-slate-400 hover:text-rose-400"><i class="fa-solid fa-trash-can text-xs"></i></button>
+                  </div>
+                  <h3 class="text-base font-bold text-white mt-3">${escapeHtml(d.title)}</h3>
+                  <p class="text-xs sm:text-sm text-slate-300 mt-2 whitespace-pre-wrap leading-relaxed">${escapeHtml(d.content)}</p>
+                  ${(d.grateful && d.grateful.length > 0) || d.learned ? `
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mt-4 pt-3 border-t border-hub-border text-xs">
+                      ${d.grateful && d.grateful.length > 0 ? `<div class="bg-hub-sidebar/70 p-3 rounded-xl border border-hub-border"><span class="font-bold text-amber-400 block mb-1">今日の感謝:</span><ul class="list-disc list-inside text-slate-300">${d.grateful.map(g => `<li>${escapeHtml(g)}</li>`).join('')}</ul></div>` : ''}
+                      ${d.learned ? `<div class="bg-hub-sidebar/70 p-3 rounded-xl border border-hub-border"><span class="font-bold text-cyan-400 block mb-1">今日の学び:</span><p class="text-slate-300">${escapeHtml(d.learned)}</p></div>` : ''}
+                    </div>
+                  ` : ''}
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    function renderPersonalityView(container) {
+      const p = appData.personality;
+      container.innerHTML = `
+        <div class="space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h2 class="text-xl sm:text-2xl font-extrabold text-white flex items-center gap-2"><i class="fa-solid fa-fingerprint text-teal-400"></i> 自己分析</h2>
+            </div>
+            <button onclick="openPersonalityEditModal()" class="self-start sm:self-auto px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-semibold text-xs sm:text-sm flex items-center gap-2"><i class="fa-solid fa-pen-to-square"></i> プロファイルを編集</button>
+          </div>
+
+          <div class="bg-hub-card border border-hub-border rounded-2xl p-6 shadow-xl">
+            <span class="text-xs font-semibold px-2.5 py-1 rounded-full bg-teal-500/20 text-teal-300">ミッション</span>
+            <blockquote class="text-base sm:text-lg font-bold text-white mt-3">${p.mission ? `「${escapeHtml(p.mission)}」` : '<span class="text-slate-500 text-sm font-normal">未設定</span>'}</blockquote>
+            <div class="mt-4 flex flex-wrap gap-3">
+              <span class="px-3 py-1 rounded-xl bg-hub-sidebar border border-hub-border text-xs text-slate-200">MBTI: <b class="text-teal-400">${escapeHtml(p.mbti) || '未設定'}</b></span>
+              <span class="px-3 py-1 rounded-xl bg-hub-sidebar border border-hub-border text-xs text-slate-200">エニアグラム: <b class="text-teal-400">${escapeHtml(p.enneagram) || '未設定'}</b></span>
+            </div>
+          </div>
+
+          <div class="bg-hub-card border border-hub-border rounded-2xl p-5 shadow-lg">
+            <div class="flex items-center justify-between mb-4">
+              <h3 class="font-bold text-white text-base flex items-center gap-2"><i class="fa-solid fa-gem text-teal-400"></i> 価値観</h3>
+              <button onclick="openCoreValueAddModal()" class="text-xs text-teal-400 hover:underline">+ 追加</button>
+            </div>
+            ${(!p.coreValues || p.coreValues.length === 0) ? '<p class="text-xs text-slate-400 py-4 text-center">まだ価値観が登録されていません</p>' : `
+              <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                ${p.coreValues.map((v, idx) => `
+                  <div class="p-4 rounded-xl bg-hub-sidebar border border-hub-border flex justify-between items-start gap-2">
+                    <div>
+                      <div class="font-bold text-teal-400 text-xs">${idx + 1}. ${escapeHtml(v.title)}</div>
+                      <p class="text-xs text-slate-300 mt-1.5">${escapeHtml(v.desc)}</p>
+                    </div>
+                    <button onclick="deleteCoreValue(${idx})" class="text-slate-500 hover:text-rose-400 text-xs"><i class="fa-solid fa-xmark"></i></button>
+                  </div>
+                `).join('')}
+              </div>
+            `}
+          </div>
+
+          <div class="bg-hub-card border border-hub-border rounded-2xl p-5 shadow-lg">
+            <h3 class="font-bold text-white text-base mb-4 flex items-center gap-2"><i class="fa-solid fa-id-card-clip text-blue-400"></i> 自分の取扱説明書 (User Manual)</h3>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div class="p-4 rounded-xl bg-hub-sidebar border border-hub-border">
+                <span class="text-xs font-bold text-emerald-400 block mb-2"><i class="fa-solid fa-bolt mr-1"></i>エネルギーが湧く環境</span>
+                <p class="text-xs text-slate-300">${escapeHtml(p.manual.energizers) || '<span class="text-slate-500">未入力</span>'}</p>
+              </div>
+              <div class="p-4 rounded-xl bg-hub-sidebar border border-hub-border">
+                <span class="text-xs font-bold text-rose-400 block mb-2"><i class="fa-solid fa-triangle-exclamation mr-1"></i>ストレス・疲労のサイン</span>
+                <p class="text-xs text-slate-300">${escapeHtml(p.manual.stressSignals) || '<span class="text-slate-500">未入力</span>'}</p>
+              </div>
+              <div class="p-4 rounded-xl bg-hub-sidebar border border-hub-border">
+                <span class="text-xs font-bold text-indigo-400 block mb-2"><i class="fa-solid fa-spa mr-1"></i>回復ルーティン</span>
+                <p class="text-xs text-slate-300">${escapeHtml(p.manual.recoveryRoutines) || '<span class="text-slate-500">未入力</span>'}</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderSettingsView(container) {
+      const syncCfg = getSyncConfig();
+      const syncConfigured = isSyncConfigured();
+      container.innerHTML = `
+        <div class="space-y-6 max-w-4xl">
+          <div>
+            <h2 class="text-xl sm:text-2xl font-extrabold text-white flex items-center gap-2"><i class="fa-solid fa-gear text-slate-400"></i> 設定</h2>
+          </div>
+
+          <div class="bg-hub-card border border-hub-border rounded-2xl p-5 shadow-lg space-y-4">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="font-bold text-white text-base flex items-center gap-2"><i class="fa-solid fa-cloud text-cyan-400"></i> クラウド自動同期（スマホ連携・GitHub Gist）</h3>
+              <span id="settings-sync-status" class="text-[11px] px-2.5 py-1 rounded-full ${syncConfigured ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-slate-800 text-slate-400 border border-hub-border'}">${syncConfigured ? '設定済み' : '未設定'}</span>
+            </div>
+            <p class="text-xs text-slate-400 leading-relaxed">
+              GitHub のプライベート Gist を使って PC とスマホのデータを自動同期します。最初の端末では「GitHub トークン」のみ入力して保存すると Gist ID が自動作成されます。2台目（スマホ）では同じトークンと Gist ID を入力してください。
+            </p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+              <div>
+                <label class="block text-slate-400 mb-1">GitHub トークン（<code class="text-cyan-300">gist</code> 権限）</label>
+                <input type="password" id="cfg-sync-token" value="${escapeHtml(syncCfg.token || '')}" placeholder="ghp_... または github_pat_..." class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100">
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1">Gist ID（初回は空欄でOK）</label>
+                <input type="text" id="cfg-sync-gist-id" value="${escapeHtml(syncCfg.gistId || '')}" placeholder="自動作成（2台目はコピーして入力）" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100">
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button onclick="setupOrSaveCloudSync()" class="px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-xs flex items-center gap-1.5">
+                <i class="fa-solid fa-cloud-arrow-up"></i> ${syncConfigured ? '設定を更新して同期' : '同期を開始（初回Gist作成）'}
+              </button>
+              ${syncConfigured ? `
+                <button onclick="syncWithCloud(true)" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-hub-border text-white font-semibold text-xs flex items-center gap-1.5">
+                  <i class="fa-solid fa-rotate"></i> 今すぐ同期
+                </button>
+                <button onclick="copySyncCredentials()" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-hub-border text-cyan-300 font-semibold text-xs flex items-center gap-1.5">
+                  <i class="fa-solid fa-copy"></i> スマホ用に設定をコピー
+                </button>
+                <button onclick="clearCloudSyncConfig()" class="px-4 py-2.5 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30 font-semibold text-xs">
+                  同期を解除
+                </button>
+              ` : ''}
+            </div>
+          </div>
+          <div class="bg-hub-card border border-hub-border rounded-2xl p-5 shadow-lg space-y-4">
+            <h3 class="font-bold text-white text-base">個人目標ターゲット設定</h3>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+              <div><label class="block text-slate-400 mb-1">お名前</label><input type="text" id="cfg-user-name" value="${escapeHtml(appData.user.name)}" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+              <div><label class="block text-slate-400 mb-1">モットー</label><input type="text" id="cfg-user-motto" value="${escapeHtml(appData.user.motto)}" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+              <div><label class="block text-slate-400 mb-1">目標体重 (kg)</label><input type="number" step="0.1" id="cfg-target-weight" value="${appData.user.targetWeight}" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+              <div><label class="block text-slate-400 mb-1">1日の目標摂取カロリー (kcal)</label><input type="number" id="cfg-target-cal" value="${appData.user.targetCalories}" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+              <div><label class="block text-slate-400 mb-1">1日の目標たんぱく質 (g)</label><input type="number" id="cfg-target-pro" value="${appData.user.targetProtein}" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+              <div><label class="block text-slate-400 mb-1">目標睡眠時間 (時間)</label><input type="number" step="0.5" id="cfg-target-sleep" value="${appData.user.targetSleep}" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+            </div>
+            <button onclick="saveUserSettings()" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs">設定を保存</button>
+          </div>
+
+          <div class="bg-hub-card border border-hub-border rounded-2xl p-5 shadow-lg space-y-4">
+            <h3 class="font-bold text-white text-base">データバックアップ & 復元</h3>
+            <div class="flex flex-wrap gap-3">
+              <button onclick="exportAllData()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs flex items-center gap-2"><i class="fa-solid fa-download"></i> JSONバックアップ保存</button>
+              <label class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-xs flex items-center gap-2 cursor-pointer border border-hub-border"><i class="fa-solid fa-upload"></i> JSONから復元<input type="file" accept=".json" onchange="importData(event)" class="hidden"></label>
+              <button onclick="resetDataConfirmation()" class="px-4 py-2.5 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30 font-semibold text-xs flex items-center gap-2"><i class="fa-solid fa-trash"></i> 全データを空にリセット</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // ==========================================
+    // 各種アクション & モーダル
+    // ==========================================
+    function closeModal() {
+      const m = document.getElementById('modal-container');
+      m.classList.add('hidden');
+      m.innerHTML = '';
+    }
+
+    function openHabitModal(editId = null) {
+      const h = editId ? appData.habits.find(x => x.id === editId) : null;
+      const m = document.getElementById('modal-container');
+      m.innerHTML = `
+        <div class="bg-hub-card border border-hub-border rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-4">
+          <div class="flex items-center justify-between pb-3 border-b border-hub-border">
+            <h3 class="font-bold text-white text-base">${h ? '習慣を編集' : '新しい習慣を登録'}</h3>
+            <button onclick="closeModal()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+          <div class="space-y-3 text-xs">
+            <div>
+              <label class="block text-slate-400 mb-1">習慣の名称</label>
+              <input type="text" id="habit-name-input" value="${h ? escapeHtml(h.name) : ''}" placeholder="例: 毎朝15分の読書、筋トレ" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100">
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-slate-400 mb-1">カテゴリー</label>
+                <select id="habit-cat-input" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100">
+                  ${appData.habitCategories.map(c => `<option value="${escapeHtml(c)}" ${h && h.category===c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1">時間帯</label>
+                <select id="habit-time-input" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100">
+                  <option value="any" ${h && h.timeOfDay==='any'?'selected':''}>いつでも</option>
+                  <option value="morning" ${h && h.timeOfDay==='morning'?'selected':''}>朝</option>
+                  <option value="afternoon" ${h && h.timeOfDay==='afternoon'?'selected':''}>昼</option>
+                  <option value="evening" ${h && h.timeOfDay==='evening'?'selected':''}>夜</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">目標・メモ (任意)</label>
+              <input type="text" id="habit-goal-note" value="${h ? escapeHtml(h.goalNote || '') : ''}" placeholder="例: 1日最低10ページ読む" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100">
+            </div>
+          </div>
+          <div class="pt-3 border-t border-hub-border flex justify-end gap-2">
+            <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs">キャンセル</button>
+            <button onclick="submitHabit('${editId || ''}')" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs">${h ? '更新する' : '登録する'}</button>
+          </div>
+        </div>
+      `;
+      m.classList.remove('hidden');
+    }
+
+    function submitHabit(editId) {
+      const name = document.getElementById('habit-name-input').value.trim();
+      const category = document.getElementById('habit-cat-input').value;
+      const timeOfDay = document.getElementById('habit-time-input').value;
+      const goalNote = document.getElementById('habit-goal-note').value.trim();
+      if (!name) return alert('習慣の名称を入力してください');
+
+      if (editId) {
+        const h = appData.habits.find(x => x.id === editId);
+        if (h) { h.name = name; h.category = category; h.timeOfDay = timeOfDay; h.goalNote = goalNote; }
+      } else {
+        appData.habits.push({ id: 'h_' + Date.now(), name, category, timeOfDay, goalNote, archived: false, logs: {} });
+      }
+      saveAppData();
+      closeModal();
+      renderCurrentView();
+    }
+
+    function openHabitNoteModal(habitId, dateStr) {
+      const h = appData.habits.find(x => x.id === habitId);
+      if (!h) return;
+      const existing = (h.logs && h.logs[dateStr]) ? h.logs[dateStr].note || '' : '';
+      const m = document.getElementById('modal-container');
+      m.innerHTML = `
+        <div class="bg-hub-card border border-hub-border rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-4">
+          <div class="flex items-center justify-between pb-3 border-b border-hub-border">
+            <h3 class="font-bold text-white text-base">振り返りメモ (${dateStr})</h3>
+            <button onclick="closeModal()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+          <p class="text-xs text-slate-300 font-semibold">${escapeHtml(h.name)}</p>
+          <textarea id="habit-day-note-input" rows="3" placeholder="できた理由、失敗した原因、気づきなど..." class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-xs text-slate-100">${escapeHtml(existing)}</textarea>
+          <div class="flex justify-end gap-2">
+            <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs">閉じる</button>
+            <button onclick="saveHabitDayNote('${habitId}', '${dateStr}')" class="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-xs">メモを保存</button>
+          </div>
+        </div>
+      `;
+      m.classList.remove('hidden');
+    }
+
+    function saveHabitDayNote(habitId, dateStr) {
+      const h = appData.habits.find(x => x.id === habitId);
+      if (!h) return;
+      if (!h.logs) h.logs = {};
+      if (!h.logs[dateStr]) h.logs[dateStr] = { status: null, note: '' };
+      h.logs[dateStr].note = document.getElementById('habit-day-note-input').value.trim();
+      saveAppData();
+      closeModal();
+      renderCurrentView();
+    }
+
+    function openCategoryManageModal() {
+      const m = document.getElementById('modal-container');
+      m.innerHTML = `
+        <div class="bg-hub-card border border-hub-border rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-4">
+          <div class="flex items-center justify-between pb-3 border-b border-hub-border">
+            <h3 class="font-bold text-white text-base">習慣カテゴリー管理</h3>
+            <button onclick="closeModal()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+          <div class="flex gap-2">
+            <input type="text" id="new-cat-name" placeholder="新しいカテゴリー名" class="flex-1 px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-xs text-slate-100">
+            <button onclick="addHabitCategory()" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold">追加</button>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            ${appData.habitCategories.map((c, idx) => `
+              <span class="px-3 py-1.5 rounded-xl bg-hub-sidebar border border-hub-border text-xs text-slate-200 flex items-center gap-2">
+                ${escapeHtml(c)}
+                <button onclick="removeHabitCategory(${idx})" class="text-slate-400 hover:text-rose-400"><i class="fa-solid fa-xmark"></i></button>
+              </span>
+            `).join('')}
+          </div>
+        </div>
+      `;
+      m.classList.remove('hidden');
+    }
+    function addHabitCategory() {
+      const val = document.getElementById('new-cat-name').value.trim();
+      if (!val || appData.habitCategories.includes(val)) return;
+      appData.habitCategories.push(val);
+      saveAppData();
+      openCategoryManageModal();
+    }
+    function removeHabitCategory(idx) {
+      appData.habitCategories.splice(idx, 1);
+      saveAppData();
+      openCategoryManageModal();
+    }
+
+    // 健康・筋トレモーダル
+    let healthModalState = { mode: 'morning', targetDate: '' };
+
+    function getDefaultHealthModalMode() {
+      const hour = new Date().getHours();
+      return (hour >= 4 && hour < 15) ? 'morning' : 'night';
+    }
+
+    function openHealthModal(mode, targetDate) {
+      const resolvedMode = mode || getDefaultHealthModalMode();
+      const resolvedDate = targetDate || (resolvedMode === 'date' ? getOffsetDateStr(-1) : getTodayStr());
+      healthModalState = { mode: resolvedMode, targetDate: resolvedDate };
+      renderHealthModal();
+      document.getElementById('modal-container').classList.remove('hidden');
+    }
+
+    function switchHealthModalMode(mode, targetDate) {
+      healthModalState.mode = mode;
+      if (targetDate) healthModalState.targetDate = targetDate;
+      else if (mode === 'date' && !healthModalState.targetDate) healthModalState.targetDate = getOffsetDateStr(-1);
+      renderHealthModal();
+    }
+
+    function renderHealthModal() {
+      const today = getTodayStr();
+      const yesterday = getOffsetDateStr(-1);
+      const { mode, targetDate } = healthModalState;
+      const todayLog = appData.healthLogs[today] || {};
+      const yesterdayLog = appData.healthLogs[yesterday] || {};
+      const dateLog = appData.healthLogs[targetDate] || {};
+
+      const tabCls = (active) => active
+        ? 'flex-1 py-2 px-2 rounded-lg bg-blue-600 text-white font-bold text-xs transition-all'
+        : 'flex-1 py-2 px-2 rounded-lg text-slate-400 hover:text-white text-xs font-medium transition-all';
+
+      let bodyHtml = '';
+      if (mode === 'morning') {
+        const yBurned = (yesterdayLog.burnedCalories !== null && yesterdayLog.burnedCalories !== undefined) ? yesterdayLog.burnedCalories : '';
+        bodyHtml = `
+          <div class="space-y-3 text-xs">
+            <div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 space-y-2">
+              <div class="flex items-center justify-between">
+                <label class="font-semibold text-amber-300"><i class="fa-solid fa-fire-flame-curved mr-1"></i> 昨日の消費カロリー (kcal)</label>
+                <span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-200 text-[10px]">対象: ${formatDisplayDate(yesterday)}</span>
+              </div>
+              <input type="number" inputmode="numeric" id="hlog-morning-yesterday-burned" value="${yBurned}" oninput="updateHealthModalPreview()" placeholder="例: 2300" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100">
+              <div id="hlog-morning-preview" class="text-[11px] text-slate-300"></div>
+            </div>
+            <div class="p-3 rounded-xl bg-hub-sidebar border border-hub-border space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="font-semibold text-slate-200"><i class="fa-solid fa-sun text-amber-400 mr-1"></i> 今朝のコンディション</span>
+                <span class="text-[10px] text-slate-400">対象: ${formatDisplayDate(today)}</span>
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <div><label class="block text-slate-400 mb-1">今朝の体重 (kg)</label><input type="number" inputmode="decimal" step="0.1" id="hlog-morning-weight" value="${todayLog.weight || ''}" placeholder="65.0" class="w-full px-3 py-2 bg-slate-900/70 border border-hub-border rounded-xl text-slate-100"></div>
+                <div><label class="block text-slate-400 mb-1">今朝の睡眠時間 (h)</label><input type="number" inputmode="decimal" step="0.5" id="hlog-morning-sleep" value="${todayLog.sleepHours || ''}" placeholder="7.5" class="w-full px-3 py-2 bg-slate-900/70 border border-hub-border rounded-xl text-slate-100"></div>
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (mode === 'night') {
+        bodyHtml = `
+          <div class="space-y-3 text-xs">
+            <div class="p-3 rounded-xl bg-indigo-500/10 border border-indigo-500/20 space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="font-semibold text-indigo-300"><i class="fa-solid fa-moon mr-1"></i> 本日の食事・栄養記録</span>
+                <span class="text-[10px] text-slate-400">対象: ${formatDisplayDate(today)}</span>
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <div><label class="block text-slate-400 mb-1">摂取カロリー (kcal)</label><input type="number" inputmode="numeric" id="hlog-night-calories" value="${todayLog.calories || ''}" oninput="updateHealthModalPreview()" placeholder="2200" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+                <div><label class="block text-slate-400 mb-1">摂取たんぱく質 (g)</label><input type="number" inputmode="numeric" id="hlog-night-protein" value="${todayLog.protein || ''}" placeholder="135" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+              </div>
+              <div id="hlog-night-preview" class="text-[11px] text-slate-300"></div>
+            </div>
+          </div>
+        `;
+      } else {
+        const burnedVal = (dateLog.burnedCalories !== null && dateLog.burnedCalories !== undefined) ? dateLog.burnedCalories : '';
+        bodyHtml = `
+          <div class="space-y-3 text-xs">
+            <div class="flex items-center gap-2">
+              <input type="date" id="hlog-date-picker" value="${targetDate}" onchange="switchHealthModalMode('date', this.value)" class="flex-1 px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100">
+              <button type="button" onclick="switchHealthModalMode('date', '${yesterday}')" class="px-3 py-2 rounded-xl ${targetDate === yesterday ? 'bg-amber-500 text-slate-950 font-bold' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'}">昨日</button>
+              <button type="button" onclick="switchHealthModalMode('date', '${today}')" class="px-3 py-2 rounded-xl ${targetDate === today ? 'bg-blue-600 text-white font-bold' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'}">今日</button>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div><label class="block text-slate-400 mb-1">体重 (kg)</label><input type="number" inputmode="decimal" step="0.1" id="hlog-weight" value="${dateLog.weight || ''}" placeholder="65.0" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+              <div><label class="block text-slate-400 mb-1">睡眠時間 (時間)</label><input type="number" inputmode="decimal" step="0.5" id="hlog-sleep" value="${dateLog.sleepHours || ''}" placeholder="7.5" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+              <div><label class="block text-slate-400 mb-1">摂取カロリー (kcal)</label><input type="number" inputmode="numeric" id="hlog-calories" value="${dateLog.calories || ''}" oninput="updateHealthModalPreview()" placeholder="2200" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+              <div><label class="block text-slate-400 mb-1">消費カロリー (kcal)</label><input type="number" inputmode="numeric" id="hlog-burned" value="${burnedVal}" oninput="updateHealthModalPreview()" placeholder="2400" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+              <div class="col-span-2"><label class="block text-slate-400 mb-1">摂取たんぱく質 (g)</label><input type="number" inputmode="numeric" id="hlog-protein" value="${dateLog.protein || ''}" placeholder="135" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+            </div>
+            <div id="hlog-date-preview" class="p-2.5 rounded-xl bg-hub-sidebar border border-hub-border text-[11px] text-slate-300"></div>
+          </div>
+        `;
+      }
+
+      const m = document.getElementById('modal-container');
+      m.innerHTML = `
+        <div class="bg-hub-card border border-hub-border rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-4">
+          <div class="flex items-center justify-between pb-3 border-b border-hub-border">
+            <h3 class="font-bold text-white text-base">健康・栄養記録</h3>
+            <button onclick="closeModal()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+          <div class="flex gap-1 p-1 rounded-xl bg-hub-sidebar border border-hub-border">
+            <button type="button" onclick="switchHealthModalMode('morning')" class="${tabCls(mode === 'morning')}"><i class="fa-solid fa-sun mr-1"></i>朝ルーティン</button>
+            <button type="button" onclick="switchHealthModalMode('night')" class="${tabCls(mode === 'night')}"><i class="fa-solid fa-moon mr-1"></i>夜ルーティン</button>
+            <button type="button" onclick="switchHealthModalMode('date')" class="${tabCls(mode === 'date')}"><i class="fa-solid fa-calendar-day mr-1"></i>日付指定</button>
+          </div>
+          ${bodyHtml}
+          <div class="pt-3 border-t border-hub-border flex justify-end gap-2">
+            <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs">閉じる</button>
+            <button onclick="submitHealthLog()" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-semibold text-xs">保存する</button>
+          </div>
+        </div>
+      `;
+      updateHealthModalPreview();
+    }
+
+    function updateHealthModalPreview() {
+      const { mode } = healthModalState;
+      const today = getTodayStr();
+      const yesterday = getOffsetDateStr(-1);
+      if (mode === 'morning') {
+        const el = document.getElementById('hlog-morning-preview');
+        const burnedRaw = document.getElementById('hlog-morning-yesterday-burned')?.value;
+        if (!el) return;
+        const yIntake = (appData.healthLogs[yesterday] && appData.healthLogs[yesterday].calories) || 0;
+        if (burnedRaw === '' || burnedRaw === undefined) {
+          el.innerHTML = `昨日の摂取: <b>${yIntake} kcal</b>（消費カロリーを入力すると収支が出ます）`;
+        } else {
+          const bal = yIntake - Number(burnedRaw);
+          const cls = bal <= 0 ? 'text-emerald-400' : 'text-rose-400';
+          el.innerHTML = `昨日の摂取 ${yIntake} - 消費 ${burnedRaw} = <b class="${cls}">${formatSignedKcal(bal)}</b>`;
+        }
+      } else if (mode === 'night') {
+        const el = document.getElementById('hlog-night-preview');
+        const calRaw = document.getElementById('hlog-night-calories')?.value;
+        if (!el) return;
+        const cal = Number(calRaw) || 0;
+        const diff = cal - appData.user.targetCalories;
+        const diffText = diff === 0 ? '目標ぴったり' : diff > 0 ? `目標より +${diff} kcal` : `目標まであと ${Math.abs(diff)} kcal`;
+        const tLog = appData.healthLogs[today];
+        const hasBurned = tLog && tLog.burnedCalories !== null && tLog.burnedCalories !== undefined && tLog.burnedCalories !== '';
+        const balText = hasBurned ? ` / 収支: <b>${formatSignedKcal(cal - Number(tLog.burnedCalories))}</b>` : '';
+        el.innerHTML = `目標 ${appData.user.targetCalories} kcal（${diffText}）${balText}`;
+      } else {
+        const el = document.getElementById('hlog-date-preview');
+        if (!el) return;
+        const cal = Number(document.getElementById('hlog-calories')?.value) || 0;
+        const burnedRaw = document.getElementById('hlog-burned')?.value;
+        if (burnedRaw === '' || burnedRaw === undefined) {
+          el.innerHTML = `カロリー収支: <b>--</b>（消費カロリーを入力すると自動計算されます）`;
+        } else {
+          const bal = cal - Number(burnedRaw);
+          const cls = bal <= 0 ? 'text-emerald-400' : 'text-rose-400';
+          el.innerHTML = `カロリー収支 (摂取 ${cal} - 消費 ${burnedRaw}): <b class="${cls}">${formatSignedKcal(bal)}</b>`;
+        }
+      }
+    }
+
+    function submitHealthLog() {
+      const today = getTodayStr();
+      const yesterday = getOffsetDateStr(-1);
+      const { mode, targetDate } = healthModalState;
+
+      if (mode === 'morning') {
+        const burnedRaw = document.getElementById('hlog-morning-yesterday-burned').value;
+        if (!appData.healthLogs[yesterday]) appData.healthLogs[yesterday] = { workout: [] };
+        appData.healthLogs[yesterday].burnedCalories = burnedRaw === '' ? null : (parseInt(burnedRaw, 10) || 0);
+
+        if (!appData.healthLogs[today]) appData.healthLogs[today] = { workout: [] };
+        const wRaw = document.getElementById('hlog-morning-weight').value;
+        const sRaw = document.getElementById('hlog-morning-sleep').value;
+        appData.healthLogs[today].weight = wRaw === '' ? null : parseFloat(wRaw);
+        appData.healthLogs[today].sleepHours = sRaw === '' ? null : parseFloat(sRaw);
+      } else if (mode === 'night') {
+        if (!appData.healthLogs[today]) appData.healthLogs[today] = { workout: [] };
+        appData.healthLogs[today].calories = parseInt(document.getElementById('hlog-night-calories').value, 10) || 0;
+        appData.healthLogs[today].protein = parseInt(document.getElementById('hlog-night-protein').value, 10) || 0;
+      } else {
+        const d = document.getElementById('hlog-date-picker').value || targetDate || today;
+        if (!appData.healthLogs[d]) appData.healthLogs[d] = { workout: [] };
+        const log = appData.healthLogs[d];
+        const wRaw = document.getElementById('hlog-weight').value;
+        const sRaw = document.getElementById('hlog-sleep').value;
+        const bRaw = document.getElementById('hlog-burned').value;
+        log.weight = wRaw === '' ? null : parseFloat(wRaw);
+        log.sleepHours = sRaw === '' ? null : parseFloat(sRaw);
+        log.calories = parseInt(document.getElementById('hlog-calories').value, 10) || 0;
+        log.burnedCalories = bRaw === '' ? null : (parseInt(bRaw, 10) || 0);
+        log.protein = parseInt(document.getElementById('hlog-protein').value, 10) || 0;
+      }
+
+      saveAppData(); closeModal(); renderCurrentView();
+    }
+
+    let workoutFilterState = { part: 'ALL', query: '' };
+
+    function setWorkoutPartFilter(part) {
+      workoutFilterState.part = part;
+      const el = document.getElementById('workout-history-container');
+      if (el) el.innerHTML = renderWorkoutHistoryHtml();
+    }
+
+    function setWorkoutSearchQuery(query) {
+      workoutFilterState.query = query;
+      const el = document.getElementById('workout-history-container');
+      if (el) el.innerHTML = renderWorkoutHistoryHtml();
+    }
+
+    function renderWorkoutHistoryHtml() {
+      const today = getTodayStr();
+      const yesterday = getOffsetDateStr(-1);
+      const q = (workoutFilterState.query || '').trim().toLowerCase();
+      const part = workoutFilterState.part || 'ALL';
+
+      const dates = Object.keys(appData.healthLogs || {})
+        .filter(d => appData.healthLogs[d] && Array.isArray(appData.healthLogs[d].workout) && appData.healthLogs[d].workout.length > 0)
+        .sort((a, b) => b.localeCompare(a));
+
+      const filteredEntries = [];
+      let totalSets = 0;
+      let maxWeight = 0;
+
+      dates.forEach(d => {
+        const items = appData.healthLogs[d].workout
+          .map((w, idx) => ({ ...w, _idx: idx }))
+          .filter(w => {
+            const matchPart = part === 'ALL' || w.part === part;
+            const matchQuery = !q || (w.exercise || '').toLowerCase().includes(q) || (w.part || '').toLowerCase().includes(q);
+            return matchPart && matchQuery;
+          });
+        if (items.length > 0) {
+          filteredEntries.push({ date: d, items });
+          items.forEach(w => {
+            totalSets += Number(w.sets) || 0;
+            if ((Number(w.weight) || 0) > maxWeight) maxWeight = Number(w.weight) || 0;
+          });
+        }
+      });
+
+      if (dates.length === 0) {
+        return `<div class="text-center py-6 text-xs text-slate-400">まだ筋トレの履歴がありません。「種目を追加」から記録を始めましょう。</div>`;
+      }
+
+      if (filteredEntries.length === 0) {
+        return `<div class="text-center py-6 text-xs text-slate-400">条件に一致する筋トレ記録が見つかりませんでした。</div>`;
+      }
+
+      return `
+        <div class="flex flex-wrap items-center gap-3 text-[11px] text-slate-400 mb-3">
+          <span>記録日数: <b class="text-white">${filteredEntries.length}日</b></span>
+          <span>合計セット数: <b class="text-rose-300">${totalSets} sets</b></span>
+          ${maxWeight > 0 ? `<span>最大重量: <b class="text-amber-300">${maxWeight} kg</b></span>` : ''}
+        </div>
+        <div class="space-y-3 max-h-[420px] overflow-y-auto pr-1">
+          ${filteredEntries.map(entry => {
+            const badge = entry.date === today ? '<span class="ml-1.5 px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300 text-[10px]">今日</span>'
+                        : entry.date === yesterday ? '<span class="ml-1.5 px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px]">昨日</span>'
+                        : '';
+            return `
+              <div class="p-3.5 rounded-xl bg-hub-sidebar border border-hub-border/80 space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <div class="text-xs font-bold text-white">${formatDisplayDate(entry.date)}${badge}</div>
+                  <button onclick="openWorkoutAddModal('${entry.date}')" class="text-[11px] text-rose-300 hover:text-rose-200 flex items-center gap-1">
+                    <i class="fa-solid fa-plus text-[10px]"></i> この日に追加
+                  </button>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+                  ${entry.items.map(w => {
+                    const vol = Math.round((Number(w.weight) || 0) * (Number(w.reps) || 0) * (Number(w.sets) || 0));
+                    return `
+                      <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-900/60 border border-hub-border/50 text-xs">
+                        <div class="min-w-0">
+                          <div class="flex items-center gap-1.5">
+                            <span class="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[10px] font-bold shrink-0">${escapeHtml(w.part)}</span>
+                            <span class="font-semibold text-white truncate">${escapeHtml(w.exercise)}</span>
+                          </div>
+                          <div class="text-[11px] text-slate-300 mt-1">
+                            <b>${w.weight}</b>kg × <b>${w.reps}</b>回 × <b>${w.sets}</b>セット
+                            ${vol > 0 ? `<span class="text-slate-400 ml-1">(計 ${vol}kg)</span>` : ''}
+                          </div>
+                        </div>
+                        <button onclick="deleteWorkoutItem(${w._idx}, '${entry.date}')" class="text-slate-500 hover:text-rose-400 p-1 shrink-0" title="削除"><i class="fa-solid fa-trash-can"></i></button>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    function openWorkoutAddModal(targetDate) {
+      const dateStr = targetDate || getTodayStr();
+      const pastExercises = [...new Set(
+        Object.values(appData.healthLogs || {})
+          .flatMap(l => (l && Array.isArray(l.workout)) ? l.workout.map(w => w.exercise).filter(Boolean) : [])
+      )];
+      const m = document.getElementById('modal-container');
+      m.innerHTML = `
+        <div class="bg-hub-card border border-hub-border rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-4">
+          <div class="flex items-center justify-between pb-3 border-b border-hub-border">
+            <h3 class="font-bold text-white text-base">筋トレ種目を追加</h3>
+            <button onclick="closeModal()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+          <div class="space-y-3 text-xs">
+            <div><label class="block text-slate-400 mb-1">日付</label><input type="date" id="w-date-input" value="${dateStr}" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+            <div><label class="block text-slate-400 mb-1">部位</label><select id="w-part-input" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"><option value="胸">胸</option><option value="背中">背中</option><option value="脚">脚</option><option value="肩">肩</option><option value="腕">腕</option><option value="腹筋">腹筋</option><option value="有酸素">有酸素</option></select></div>
+            <div>
+              <label class="block text-slate-400 mb-1">種目名</label>
+              <input type="text" id="w-exercise-input" list="w-exercise-suggestions" placeholder="例: ベンチプレス" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100">
+              <datalist id="w-exercise-suggestions">${pastExercises.map(ex => `<option value="${escapeHtml(ex)}">`).join('')}</datalist>
+            </div>
+            <div class="grid grid-cols-3 gap-2">
+              <div><label class="block text-slate-400 mb-1">重量(kg)</label><input type="number" inputmode="decimal" step="0.5" id="w-weight-input" value="60" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+              <div><label class="block text-slate-400 mb-1">回数</label><input type="number" inputmode="numeric" id="w-reps-input" value="10" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+              <div><label class="block text-slate-400 mb-1">セット</label><input type="number" inputmode="numeric" id="w-sets-input" value="3" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+            </div>
+          </div>
+          <div class="pt-3 border-t border-hub-border flex justify-end gap-2">
+            <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs">キャンセル</button>
+            <button onclick="submitWorkoutItem()" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-semibold text-xs">登録</button>
+          </div>
+        </div>
+      `;
+      m.classList.remove('hidden');
+    }
+    function submitWorkoutItem() {
+      const dateStr = document.getElementById('w-date-input').value || getTodayStr();
+      if (!appData.healthLogs[dateStr]) appData.healthLogs[dateStr] = { workout: [] };
+      if (!appData.healthLogs[dateStr].workout) appData.healthLogs[dateStr].workout = [];
+      const exercise = document.getElementById('w-exercise-input').value.trim();
+      if (!exercise) return alert('種目名を入力してください');
+      appData.healthLogs[dateStr].workout.push({
+        part: document.getElementById('w-part-input').value,
+        exercise,
+        weight: parseFloat(document.getElementById('w-weight-input').value) || 0,
+        reps: parseInt(document.getElementById('w-reps-input').value, 10) || 0,
+        sets: parseInt(document.getElementById('w-sets-input').value, 10) || 0
+      });
+      saveAppData(); closeModal(); renderCurrentView();
+    }
+    function deleteWorkoutItem(idx, dateStr) {
+      const target = dateStr || getTodayStr();
+      if (appData.healthLogs[target] && appData.healthLogs[target].workout) {
+        appData.healthLogs[target].workout.splice(idx, 1);
+        saveAppData(); renderCurrentView();
+      }
+    }
+
+    // タスク・家計・日記・カレンダー・自己モーダル群
+    function openTaskModal() {
+      const m = document.getElementById('modal-container');
+      m.innerHTML = `
+        <div class="bg-hub-card border border-hub-border rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-4">
+          <div class="flex items-center justify-between pb-3 border-b border-hub-border"><h3 class="font-bold text-white text-base">新しいタスクを追加</h3><button onclick="closeModal()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button></div>
+          <div class="space-y-3 text-xs">
+            <div><label class="block text-slate-400 mb-1">タスク名</label><input type="text" id="task-title-input" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+            <div class="grid grid-cols-2 gap-2">
+              <div><label class="block text-slate-400 mb-1">優先度</label><select id="task-priority-input" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"><option value="high">高</option><option value="medium" selected>中</option><option value="low">低</option></select></div>
+              <div><label class="block text-slate-400 mb-1">期日</label><input type="date" id="task-date-input" value="${getTodayStr()}" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+            </div>
+            <div><label class="block text-slate-400 mb-1">カテゴリー</label><input type="text" id="task-cat-input" value="生活" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+          </div>
+          <div class="flex justify-end gap-2"><button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs">キャンセル</button><button onclick="submitTask()" class="px-4 py-2 rounded-xl bg-cyan-600 text-white font-semibold text-xs">追加</button></div>
+        </div>
+      `;
+      m.classList.remove('hidden');
+    }
+    function submitTask() {
+      const title = document.getElementById('task-title-input').value.trim();
+      if (!title) return alert('タスク名を入力してください');
+      appData.tasks.unshift({ id: 't_' + Date.now(), title, priority: document.getElementById('task-priority-input').value, dueDate: document.getElementById('task-date-input').value, category: document.getElementById('task-cat-input').value.trim() || '一般', completed: false });
+      saveAppData(); closeModal(); renderCurrentView();
+    }
+    function toggleTaskDone(id) {
+      const t = appData.tasks.find(x => x.id === id);
+      if (t) { t.completed = !t.completed; saveAppData(); renderCurrentView(); }
+    }
+    function deleteTask(id) { appData.tasks = appData.tasks.filter(x => x.id !== id); saveAppData(); renderCurrentView(); }
+
+    function openFinanceModal() {
+      const m = document.getElementById('modal-container');
+      m.innerHTML = `
+        <div class="bg-hub-card border border-hub-border rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-4">
+          <div class="flex items-center justify-between pb-3 border-b border-hub-border"><h3 class="font-bold text-white text-base">収支を記録</h3><button onclick="closeModal()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button></div>
+          <div class="space-y-3 text-xs">
+            <div class="flex gap-2">
+              <label class="flex-1 text-center py-2 rounded-xl bg-rose-500/20 text-rose-300 font-bold cursor-pointer"><input type="radio" name="fin-type" value="expense" checked class="mr-1"> 支出</label>
+              <label class="flex-1 text-center py-2 rounded-xl bg-emerald-500/20 text-emerald-300 font-bold cursor-pointer"><input type="radio" name="fin-type" value="income" class="mr-1"> 収入</label>
+            </div>
+            <div><label class="block text-slate-400 mb-1">金額 (円)</label><input type="number" id="fin-amount" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100 font-bold"></div>
+            <div class="grid grid-cols-2 gap-2">
+              <div><label class="block text-slate-400 mb-1">カテゴリー</label><select id="fin-cat" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"><option value="食費">食費</option><option value="日用品">日用品</option><option value="交通費">交通費</option><option value="健康・サプリ">健康・サプリ</option><option value="趣味・娯楽">趣味・娯楽</option><option value="自己投資">自己投資</option><option value="給与">給与</option><option value="その他">その他</option></select></div>
+              <div><label class="block text-slate-400 mb-1">日付</label><input type="date" id="fin-date" value="${getTodayStr()}" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+            </div>
+            <div><label class="block text-slate-400 mb-1">メモ</label><input type="text" id="fin-memo" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+          </div>
+          <div class="flex justify-end gap-2"><button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs">キャンセル</button><button onclick="submitFinance()" class="px-4 py-2 rounded-xl bg-amber-600 text-white font-semibold text-xs">登録</button></div>
+        </div>
+      `;
+      m.classList.remove('hidden');
+    }
+    function submitFinance() {
+      const amount = parseInt(document.getElementById('fin-amount').value, 10);
+      if (!amount || amount <= 0) return alert('有効な金額を入力してください');
+      appData.finance.unshift({ id: 'f_' + Date.now(), type: document.querySelector('input[name="fin-type"]:checked').value, amount, category: document.getElementById('fin-cat').value, date: document.getElementById('fin-date').value, memo: document.getElementById('fin-memo').value.trim() });
+      saveAppData(); closeModal(); renderCurrentView();
+    }
+    function deleteFinance(id) { appData.finance = appData.finance.filter(x => x.id !== id); saveAppData(); renderCurrentView(); }
+
+    function openDiaryModal() {
+      const m = document.getElementById('modal-container');
+      m.innerHTML = `
+        <div class="bg-hub-card border border-hub-border rounded-2xl p-6 max-w-lg w-full shadow-2xl space-y-4">
+          <div class="flex items-center justify-between pb-3 border-b border-hub-border"><h3 class="font-bold text-white text-base">日記を書く</h3><button onclick="closeModal()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button></div>
+          <div class="space-y-3 text-xs">
+            <div class="grid grid-cols-2 gap-2">
+              <div><label class="block text-slate-400 mb-1">日付</label><input type="date" id="diary-date" value="${getTodayStr()}" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+              <div><label class="block text-slate-400 mb-1">気分</label><select id="diary-mood" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"><option value="5">😄 とても良い</option><option value="4" selected>🙂 良い</option><option value="3">😐 普通</option><option value="2">🙁 微妙</option><option value="1">😫 疲れた</option></select></div>
+            </div>
+            <div><label class="block text-slate-400 mb-1">タイトル</label><input type="text" id="diary-title" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+            <div><label class="block text-slate-400 mb-1">本文</label><textarea id="diary-content" rows="4" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></textarea></div>
+            <div><label class="block text-slate-400 mb-1">感謝したこと (カンマ区切り)</label><input type="text" id="diary-grateful" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+            <div><label class="block text-slate-400 mb-1">今日の学び</label><input type="text" id="diary-learned" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+          </div>
+          <div class="flex justify-end gap-2"><button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs">キャンセル</button><button onclick="submitDiary()" class="px-4 py-2 rounded-xl bg-purple-600 text-white font-semibold text-xs">保存</button></div>
+        </div>
+      `;
+      m.classList.remove('hidden');
+    }
+    function submitDiary() {
+      const date = document.getElementById('diary-date').value;
+      const gStr = document.getElementById('diary-grateful').value.trim();
+      appData.diary.unshift({
+        id: 'd_' + Date.now(), date, mood: parseInt(document.getElementById('diary-mood').value, 10),
+        title: document.getElementById('diary-title').value.trim() || `${date} の記録`,
+        content: document.getElementById('diary-content').value.trim(),
+        grateful: gStr ? gStr.split(/[,、]/).map(s => s.trim()).filter(Boolean) : [],
+        learned: document.getElementById('diary-learned').value.trim()
+      });
+      saveAppData(); closeModal(); renderCurrentView();
+    }
+    function deleteDiary(id) { appData.diary = appData.diary.filter(x => x.id !== id); saveAppData(); renderCurrentView(); }
+
+    function openPersonalityEditModal() {
+      const p = appData.personality;
+      const m = document.getElementById('modal-container');
+      m.innerHTML = `
+        <div class="bg-hub-card border border-hub-border rounded-2xl p-6 max-w-lg w-full shadow-2xl space-y-4">
+          <div class="flex items-center justify-between pb-3 border-b border-hub-border"><h3 class="font-bold text-white text-base">パーソナリティ編集</h3><button onclick="closeModal()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button></div>
+          <div class="space-y-3 text-xs">
+            <div class="grid grid-cols-2 gap-2">
+              <div><label class="block text-slate-400 mb-1">MBTI</label><input type="text" id="p-mbti" value="${escapeHtml(p.mbti)}" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+              <div><label class="block text-slate-400 mb-1">エニアグラム等</label><input type="text" id="p-ennea" value="${escapeHtml(p.enneagram)}" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+            </div>
+            <div><label class="block text-slate-400 mb-1">ミッションステートメント</label><textarea id="p-mission" rows="2" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100">${escapeHtml(p.mission)}</textarea></div>
+            <div><label class="block text-slate-400 mb-1">エネルギーが湧く環境</label><textarea id="p-energizers" rows="2" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100">${escapeHtml(p.manual.energizers)}</textarea></div>
+            <div><label class="block text-slate-400 mb-1">ストレスのサイン</label><textarea id="p-stress" rows="2" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100">${escapeHtml(p.manual.stressSignals)}</textarea></div>
+            <div><label class="block text-slate-400 mb-1">回復ルーティン</label><textarea id="p-recovery" rows="2" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100">${escapeHtml(p.manual.recoveryRoutines)}</textarea></div>
+          </div>
+          <div class="flex justify-end gap-2"><button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs">キャンセル</button><button onclick="submitPersonality()" class="px-4 py-2 rounded-xl bg-teal-600 text-white font-semibold text-xs">保存</button></div>
+        </div>
+      `;
+      m.classList.remove('hidden');
+    }
+    function submitPersonality() {
+      appData.personality.mbti = document.getElementById('p-mbti').value.trim();
+      appData.personality.enneagram = document.getElementById('p-ennea').value.trim();
+      appData.personality.mission = document.getElementById('p-mission').value.trim();
+      appData.personality.manual.energizers = document.getElementById('p-energizers').value.trim();
+      appData.personality.manual.stressSignals = document.getElementById('p-stress').value.trim();
+      appData.personality.manual.recoveryRoutines = document.getElementById('p-recovery').value.trim();
+      saveAppData(); closeModal(); renderCurrentView();
+    }
+    function openCoreValueAddModal() {
+      const m = document.getElementById('modal-container');
+      m.innerHTML = `
+        <div class="bg-hub-card border border-hub-border rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-4">
+          <div class="flex items-center justify-between pb-3 border-b border-hub-border"><h3 class="font-bold text-white text-base">価値観を追加</h3><button onclick="closeModal()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button></div>
+          <div class="space-y-3 text-xs">
+            <div><label class="block text-slate-400 mb-1">価値観のタイトル</label><input type="text" id="cv-title" placeholder="例: 自由、健康、誠実" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+            <div><label class="block text-slate-400 mb-1">説明・意味</label><textarea id="cv-desc" rows="2" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></textarea></div>
+          </div>
+          <div class="flex justify-end gap-2"><button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs">キャンセル</button><button onclick="submitCoreValue()" class="px-4 py-2 rounded-xl bg-teal-600 text-white font-semibold text-xs">追加</button></div>
+        </div>
+      `;
+      m.classList.remove('hidden');
+    }
+    function submitCoreValue() {
+      const title = document.getElementById('cv-title').value.trim();
+      if (!title) return alert('タイトルを入力してください');
+      if (!appData.personality.coreValues) appData.personality.coreValues = [];
+      appData.personality.coreValues.push({ title, desc: document.getElementById('cv-desc').value.trim() });
+      saveAppData(); closeModal(); renderCurrentView();
+    }
+    function deleteCoreValue(idx) { appData.personality.coreValues.splice(idx, 1); saveAppData(); renderCurrentView(); }
+
+    function openCalendarEventModal() {
+      const m = document.getElementById('modal-container');
+      m.innerHTML = `
+        <div class="bg-hub-card border border-hub-border rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-4">
+          <div class="flex items-center justify-between pb-3 border-b border-hub-border"><h3 class="font-bold text-white text-base">予定を追加</h3><button onclick="closeModal()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button></div>
+          <div class="space-y-3 text-xs">
+            <div><label class="block text-slate-400 mb-1">予定タイトル</label><input type="text" id="cal-title" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+            <div class="grid grid-cols-2 gap-2">
+              <div><label class="block text-slate-400 mb-1">日付</label><input type="date" id="cal-date" value="${getTodayStr()}" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+              <div><label class="block text-slate-400 mb-1">時刻</label><input type="time" id="cal-time" value="18:00" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"></div>
+            </div>
+            <div><label class="block text-slate-400 mb-1">カラー</label><select id="cal-color" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"><option value="blue">ブルー</option><option value="rose">ローズ</option><option value="indigo">インディゴ</option><option value="emerald">グリーン</option></select></div>
+          </div>
+          <div class="flex justify-end gap-2"><button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs">キャンセル</button><button onclick="submitCalendarEvent()" class="px-4 py-2 rounded-xl bg-blue-600 text-white font-semibold text-xs">追加</button></div>
+        </div>
+      `;
+      m.classList.remove('hidden');
+    }
+    function submitCalendarEvent() {
+      const title = document.getElementById('cal-title').value.trim();
+      if (!title) return alert('予定名を入力してください');
+      appData.calendarEvents.push({ id: 'c_' + Date.now(), title, date: document.getElementById('cal-date').value, time: document.getElementById('cal-time').value, color: document.getElementById('cal-color').value });
+      saveAppData(); closeModal(); renderCurrentView();
+    }
+    function deleteCalendarEvent(id) { appData.calendarEvents = appData.calendarEvents.filter(x => x.id !== id); saveAppData(); renderCurrentView(); }
+    function saveGCalSync() { appData.gcalUrl = document.getElementById('gcal-url-input').value.trim(); saveAppData(); alert('GoogleカレンダーURLを保存しました。'); }
+
+    function saveUserSettings() {
+      appData.user.name = document.getElementById('cfg-user-name').value.trim() || 'ユーザー';
+      appData.user.motto = document.getElementById('cfg-user-motto').value.trim();
+      appData.user.targetWeight = parseFloat(document.getElementById('cfg-target-weight').value) || 65;
+      appData.user.targetCalories = parseInt(document.getElementById('cfg-target-cal').value, 10) || 2400;
+      appData.user.targetProtein = parseInt(document.getElementById('cfg-target-pro').value, 10) || 140;
+      appData.user.targetSleep = parseFloat(document.getElementById('cfg-target-sleep').value) || 7.5;
+      saveAppData(); alert('設定を保存しました'); renderCurrentView();
+    }
+
+    function exportAllData() {
+      const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(appData, null, 2));
+      const a = document.createElement('a');
+      a.setAttribute("href", dataStr);
+      a.setAttribute("download", `LifeHub_Backup_${getTodayStr()}.json`);
+      document.body.appendChild(a); a.click(); a.remove();
+    }
+    function importData(event) {
+      const file = event.target.files[0]; if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          if (confirm('現在のデータを上書きして復元しますか？')) {
+            appData = { ...getEmptyData(), ...parsed };
+            saveAppData(); alert('復元しました'); renderCurrentView();
+          }
+        } catch (err) { alert('不正なJSONファイルです'); }
+      };
+      reader.readAsText(file);
+    }
+    function resetDataConfirmation() {
+      if (confirm('すべてのデータを完全に空の状態にリセットしますか？')) {
+        appData = getEmptyData();
+        saveAppData(); renderCurrentView();
+      }
+    }
+
+    // UIヘルパー & 検索
+    function toggleQuickMenu() { document.getElementById('quick-add-menu').classList.toggle('hidden'); }
+    function closeQuickMenu() { const m = document.getElementById('quick-add-menu'); if (m) m.classList.add('hidden'); }
+    function toggleMobileDrawer() { document.getElementById('mobile-drawer').classList.toggle('hidden'); }
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+    }
+
+    function handleGlobalSearch(query) {
+      clearTimeout(searchDebounceTimer);
+      const dropdown = document.getElementById('search-results-dropdown');
+      if (!query || !query.trim()) { dropdown.classList.add('hidden'); dropdown.innerHTML = ''; return; }
+      searchDebounceTimer = setTimeout(() => {
+        const q = query.toLowerCase();
+        const res = [];
+        appData.habits.forEach(h => { if (h.name.toLowerCase().includes(q)) res.push({ type: '習慣', title: h.name, tab: 'habits', icon: 'fa-fire text-emerald-400' }); });
+        appData.tasks.forEach(t => { if (t.title.toLowerCase().includes(q)) res.push({ type: 'タスク', title: t.title, tab: 'tasks', icon: 'fa-list-check text-cyan-400' }); });
+        HORIZONS.forEach(hz => { (appData.goals[hz.id] || []).forEach(g => { if (g.title.toLowerCase().includes(q)) res.push({ type: '目標', title: g.title, tab: 'goals', icon: 'fa-compass text-indigo-400' }); }); });
+        appData.finance.forEach(f => { if ((f.memo && f.memo.toLowerCase().includes(q)) || f.category.toLowerCase().includes(q)) res.push({ type: '家計', title: `${f.memo || f.category} (¥${f.amount})`, tab: 'finance', icon: 'fa-coins text-amber-400' }); });
+
+        dropdown.innerHTML = res.length === 0 ? '<div class="p-3 text-xs text-slate-400 text-center">該当項目がありません</div>' : res.map(r => `
+          <div onclick="navigateTab('${r.tab}'); document.getElementById('search-results-dropdown').classList.add('hidden');" class="flex items-center gap-2.5 p-2 rounded-lg hover:bg-hub-cardHover cursor-pointer text-xs">
+            <i class="fa-solid ${r.icon}"></i>
+            <span class="px-1.5 rounded bg-slate-800 text-[10px] text-slate-400">${r.type}</span>
+            <span class="text-slate-200 truncate font-medium">${escapeHtml(r.title)}</span>
+          </div>
+        `).join('');
+        dropdown.classList.remove('hidden');
+      }, 150);
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      document.getElementById('current-date-badge').textContent = formatDisplayDate(getTodayStr());
+      loadAppData();
+      updateSyncStatusUI();
+      navigateTab('home');
+
+      const params = new URLSearchParams(window.location.search);
+      const quick = params.get('quick');
+      if (quick === 'morning' || quick === 'night') {
+        navigateTab('health');
+        openHealthModal(quick);
+      } else if (quick === 'workout') {
+        navigateTab('health');
+        openWorkoutAddModal();
+      }
+
+      if (isSyncConfigured()) {
+        syncWithCloud(false);
+      }
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && isSyncConfigured()) {
+          syncWithCloud(false);
+        }
+      });
+
+      document.addEventListener('click', (e) => {
+        const qb = document.getElementById('btn-quick-add'), qm = document.getElementById('quick-add-menu');
+        if (qb && qm && !qb.contains(e.target) && !qm.contains(e.target)) qm.classList.add('hidden');
+        const si = document.getElementById('global-search-input'), sd = document.getElementById('search-results-dropdown');
+        if (si && sd && !si.contains(e.target) && !sd.contains(e.target)) sd.classList.add('hidden');
+      });
+    });
+  </script>
+</body>
+</html>
