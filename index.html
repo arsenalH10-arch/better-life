@@ -94,6 +94,14 @@
         <span>ホーム</span>
       </button>
 
+      <button onclick="navigateTab('rpg')" data-tab="rpg" class="nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:text-white hover:bg-hub-card transition-all">
+        <div class="flex items-center gap-3">
+          <i class="fa-solid fa-crown w-5 text-center text-amber-400"></i>
+          <span>人生RPG</span>
+        </div>
+        <span id="badge-rpg-level" class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300">Lv.1</span>
+      </button>
+
       <button onclick="navigateTab('habits')" data-tab="habits" class="nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:text-white hover:bg-hub-card transition-all">
         <div class="flex items-center gap-3">
           <i class="fa-solid fa-fire w-5 text-center text-emerald-400"></i>
@@ -268,6 +276,10 @@
         </button>
       </div>
       <div class="grid grid-cols-3 gap-3 py-4 text-center">
+        <button onclick="navigateTab('rpg'); toggleMobileDrawer();" class="p-3 rounded-2xl bg-hub-card border border-amber-500/30 flex flex-col items-center gap-1.5">
+          <i class="fa-solid fa-crown text-amber-400 text-xl"></i>
+          <span class="text-xs text-slate-200 font-semibold">人生RPG</span>
+        </button>
         <button onclick="navigateTab('tasks'); toggleMobileDrawer();" class="p-3 rounded-2xl bg-hub-card border border-hub-border flex flex-col items-center gap-1.5">
           <i class="fa-solid fa-list-check text-cyan-400 text-xl"></i>
           <span class="text-xs text-slate-200">ToDoリスト</span>
@@ -296,6 +308,7 @@
        モーダルコンテナ
   ================================ -->
   <div id="modal-container" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto" onclick="if(event.target===this) closeModal()"></div>
+  <div id="rpg-toast-container" class="fixed bottom-20 md:bottom-5 right-4 z-50 flex flex-col gap-2 pointer-events-none max-w-sm w-[calc(100%-2rem)]"></div>
 
   <!-- ===============================
        JavaScript アプリケーション本体
@@ -431,7 +444,22 @@
           mission: ''
         },
         calendarEvents: [],
-        gcalUrl: ''
+        gcalUrl: '',
+        rpg: {
+          equippedTitle: '',
+          unlockedAchievements: {},
+          claimedRewards: [],
+          customRewards: [
+            { id: 'rw_1', title: '好きなカフェ・スイーツを楽しむ', costCoins: 150, minLevel: 1, icon: 'fa-mug-hot', repeatable: true },
+            { id: 'rw_2', title: 'サウナ・温泉・マッサージで回復', costCoins: 350, minLevel: 2, icon: 'fa-spa', repeatable: true },
+            { id: 'rw_3', title: 'ちょっと贅沢な外食を楽しむ', costCoins: 500, minLevel: 3, icon: 'fa-utensils', repeatable: true },
+            { id: 'rw_4', title: '欲しかった本・アイテムを1つ購入', costCoins: 1000, minLevel: 5, icon: 'fa-gift', repeatable: true },
+            { id: 'rw_5', title: '週末のプチ旅行・特別イベント解放', costCoins: 3000, minLevel: 10, icon: 'fa-plane', repeatable: true }
+          ],
+          bonusQuests: [],
+          lastKnownLevel: 0,
+          activeModes: []
+        }
       };
     }
 
@@ -515,6 +543,411 @@
       if (!Array.isArray(fc.recurringItems)) fc.recurringItems = [];
     }
 
+    // --- 人生RPG (Life RPG Core) 拡張土台・計算エンジン ---
+    // 将来の時期別モード（就活・結婚・旅行・合計資産など）をここにプラグイン登録可能
+    const LIFE_MODE_REGISTRY = [];
+
+    function ensureRpgSchema() {
+      const def = getEmptyData().rpg;
+      if (!appData.rpg || typeof appData.rpg !== 'object') {
+        appData.rpg = JSON.parse(JSON.stringify(def));
+      }
+      const r = appData.rpg;
+      if (typeof r.equippedTitle !== 'string') r.equippedTitle = '';
+      if (!r.unlockedAchievements || typeof r.unlockedAchievements !== 'object' || Array.isArray(r.unlockedAchievements)) r.unlockedAchievements = {};
+      if (!Array.isArray(r.claimedRewards)) r.claimedRewards = [];
+      if (!Array.isArray(r.customRewards)) r.customRewards = JSON.parse(JSON.stringify(def.customRewards));
+      if (!Array.isArray(r.bonusQuests)) r.bonusQuests = [];
+      r.lastKnownLevel = Number(r.lastKnownLevel) || 0;
+      if (!Array.isArray(r.activeModes)) r.activeModes = [];
+    }
+
+    function needXpForLevel(lv) {
+      return 100 + Math.max(0, lv - 1) * 60;
+    }
+
+    const RPG_RANK_TIERS = [
+      { code: 'E',   name: 'ルーキー',       minScore: 0,   percentile: '上位90%',   color: 'text-slate-300',   badgeBg: 'from-slate-600 to-slate-700' },
+      { code: 'D',   name: 'チャレンジャー', minScore: 120, percentile: '上位70%',   color: 'text-emerald-300', badgeBg: 'from-emerald-600 to-teal-700' },
+      { code: 'C',   name: '実践者',         minScore: 240, percentile: '上位50%',   color: 'text-cyan-300',    badgeBg: 'from-cyan-600 to-blue-700' },
+      { code: 'B',   name: '熟練者',         minScore: 380, percentile: '上位30%',   color: 'text-blue-300',    badgeBg: 'from-blue-600 to-indigo-700' },
+      { code: 'A',   name: 'マスター',       minScore: 520, percentile: '上位15%',   color: 'text-indigo-300',  badgeBg: 'from-indigo-600 to-purple-700' },
+      { code: 'S',   name: 'エリート',       minScore: 670, percentile: '上位5%',    color: 'text-amber-300',   badgeBg: 'from-amber-500 to-orange-600' },
+      { code: 'SS',  name: 'レジェンド',     minScore: 810, percentile: '上位1%',    color: 'text-rose-300',    badgeBg: 'from-rose-500 to-pink-600' },
+      { code: 'SSS', name: '人生の支配者',   minScore: 930, percentile: '上位0.1%',  color: 'text-yellow-200',  badgeBg: 'from-yellow-400 via-amber-500 to-rose-500' }
+    ];
+
+    const RPG_ACHIEVEMENTS = [
+      { id: 'first_step',     name: '最初の一歩',         desc: 'いずれかの記録・習慣・目標を初めて登録または達成する', tier: 'bronze',   xp: 40,  coins: 30,  title: '旅立ちの冒険者',     category: '全般',     check: m => m.actionXp > 0 },
+      { id: 'habit_10',       name: '習慣の芽生え',       desc: '習慣の達成回数が累計10回に到達する',                 tier: 'bronze',   xp: 60,  coins: 40,  title: '継続の見習い',       category: '習慣',     check: m => m.habitSuccessCount >= 10 },
+      { id: 'habit_50',       name: 'ルーティンの匠',     desc: '習慣の達成回数が累計50回に到達する',                 tier: 'silver',   xp: 150, coins: 100, title: '規律の職人',         category: '習慣',     check: m => m.habitSuccessCount >= 50 },
+      { id: 'habit_200',      name: '鉄の習慣',           desc: '習慣の達成回数が累計200回に到達する',                tier: 'gold',     xp: 350, coins: 250, title: '鉄壁の規律者',       category: '習慣',     check: m => m.habitSuccessCount >= 200 },
+      { id: 'streak_7',       name: '7日間の誓い',        desc: '1つの習慣を7日連続で達成する',                       tier: 'silver',   xp: 120, coins: 80,  title: '一週間の覇者',       category: '習慣',     check: m => m.maxHabitStreak >= 7 },
+      { id: 'streak_30',      name: '30日連続マスター',   desc: '1つの習慣を30日連続で達成する',                      tier: 'platinum', xp: 400, coins: 300, title: '不屈の継続王',       category: '習慣',     check: m => m.maxHabitStreak >= 30 },
+      { id: 'workout_1',      name: '初トレーニング',     desc: '筋トレ種目を初めて記録する',                         tier: 'bronze',   xp: 50,  coins: 35,  title: '鉄を握る者',         category: '健康',     check: m => m.workoutDays >= 1 },
+      { id: 'workout_10',     name: '鋼の肉体への道',     desc: '筋トレを10日以上記録する',                           tier: 'silver',   xp: 160, coins: 120, title: 'アイアンウォリアー', category: '健康',     check: m => m.workoutDays >= 10 },
+      { id: 'workout_50',     name: '筋力の化身',         desc: '筋トレを50日以上記録する',                           tier: 'platinum', xp: 450, coins: 350, title: '筋力の賢者',         category: '健康',     check: m => m.workoutDays >= 50 },
+      { id: 'health_7',       name: '体調管理の習慣',     desc: '健康ログ（体重/睡眠/栄養/消費）を7日分記録する',     tier: 'bronze',   xp: 80,  coins: 60,  title: '体調の管理者',       category: '健康',     check: m => m.healthLogDays >= 7 },
+      { id: 'health_30',      name: 'コンディションの達人', desc: '健康ログを30日分記録する',                         tier: 'gold',     xp: 260, coins: 200, title: '生体データマスター', category: '健康',     check: m => m.healthLogDays >= 30 },
+      { id: 'cal_balance_5',  name: '収支の観測者',       desc: 'カロリー収支（消費カロリー含む）を5日以上確定させる', tier: 'silver',  xp: 110, coins: 80,  title: '代謝アナリスト',     category: '健康',     check: m => m.calorieBalanceDays >= 5 },
+      { id: 'finance_10',     name: '家計の見える化',     desc: '家計簿に10件以上の取引を記録する',                   tier: 'bronze',   xp: 70,  coins: 50,  title: '帳簿の書記官',       category: '財力',     check: m => m.financeCount >= 10 },
+      { id: 'finance_budget', name: '予算の設計士',       desc: '家計簿で月間予算を設定する',                         tier: 'bronze',   xp: 60,  coins: 50,  title: '資金プランナー',     category: '財力',     check: m => m.hasBudget },
+      { id: 'finance_surplus',name: '黒字の達成者',       desc: '月間収支で黒字（収入≧支出）を1ヶ月以上達成する',    tier: 'gold',     xp: 220, coins: 180, title: '黒字の錬金術師',     category: '財力',     check: m => m.surplusMonths >= 1 },
+      { id: 'diary_5',        name: '内省の始まり',       desc: '日記を5件以上記録する',                              tier: 'bronze',   xp: 70,  coins: 50,  title: '内省の探究者',       category: '知性',     check: m => m.diaryCount >= 5 },
+      { id: 'diary_30',       name: '自己理解の賢者',     desc: '日記を30件以上記録する',                             tier: 'gold',     xp: 250, coins: 200, title: '思索の賢者',         category: '知性',     check: m => m.diaryCount >= 30 },
+      { id: 'goal_1',         name: '目標ハンター',       desc: '目標（日/週/月/年/人生のいずれか）を1つ以上達成する', tier: 'bronze',   xp: 60,  coins: 45,  title: '目標の狙撃手',       category: '目標',     check: m => m.completedGoalsTotal >= 1 },
+      { id: 'life_goal_1',    name: '夢の現実化',         desc: '人生目標を1つ以上達成する',                          tier: 'silver',   xp: 200, coins: 160, title: '夢を叶える者',       category: '目標',     check: m => m.completedLifeGoals >= 1 },
+      { id: 'life_goal_5',    name: '人生の開拓者',       desc: '人生目標を5つ以上達成する',                          tier: 'platinum', xp: 500, coins: 400, title: '運命の開拓者',       category: '目標',     check: m => m.completedLifeGoals >= 5 },
+      { id: 'lv_5',           name: '覚醒の兆し',         desc: 'プレイヤーレベル Lv.5 に到達する',                   tier: 'silver',   xp: 100, coins: 100, title: '覚醒せし挑戦者',     category: 'レベル',   check: m => m.preLevel >= 5 },
+      { id: 'lv_10',          name: '中級冒険者',         desc: 'プレイヤーレベル Lv.10 に到達する',                  tier: 'gold',     xp: 250, coins: 250, title: '高みを目指す者',     category: 'レベル',   check: m => m.preLevel >= 10 },
+      { id: 'lv_20',          name: '伝説への序章',       desc: 'プレイヤーレベル Lv.20 に到達する',                  tier: 'platinum', xp: 500, coins: 500, title: '人生の英雄',         category: 'レベル',   check: m => m.preLevel >= 20 }
+    ];
+
+    function calcHabitBestStreak(habit) {
+      if (!habit || !habit.logs) return 0;
+      const dates = Object.keys(habit.logs).filter(d => habit.logs[d] && habit.logs[d].status === 'success').sort();
+      if (dates.length === 0) return 0;
+      let best = 1, cur = 1;
+      for (let i = 1; i < dates.length; i++) {
+        const prev = parseLocalDate(dates[i - 1]);
+        const curr = parseLocalDate(dates[i]);
+        const diffDays = Math.round((curr - prev) / 86400000);
+        if (diffDays === 1) {
+          cur++;
+          if (cur > best) best = cur;
+        } else if (diffDays > 1) {
+          cur = 1;
+        }
+      }
+      return best;
+    }
+
+    function computeLifeRpgState() {
+      ensureFinanceSchema();
+      ensureRpgSchema();
+      const today = getTodayStr();
+      const yesterday = getOffsetDateStr(-1);
+      const statXp = { VIT: 0, STR: 0, INT: 0, DIS: 0, WLT: 0, CHA: 0 };
+      const addStat = (k, v) => { statXp[k] = (statXp[k] || 0) + v; };
+
+      // 1. 習慣集計
+      let habitSuccessCount = 0;
+      let maxHabitStreak = 0;
+      let todayHabitSuccess = 0;
+      (appData.habits || []).forEach(h => {
+        const best = calcHabitBestStreak(h);
+        if (best > maxHabitStreak) maxHabitStreak = best;
+        const logs = h.logs || {};
+        Object.entries(logs).forEach(([d, lg]) => {
+          if (!lg || lg.status !== 'success') return;
+          habitSuccessCount++;
+          if (d === today) todayHabitSuccess++;
+          const cat = h.category || '';
+          if (cat === '健康') { addStat('VIT', 8); addStat('DIS', 4); }
+          else if (cat === '学習') { addStat('INT', 10); addStat('DIS', 4); }
+          else if (cat === '生活') { addStat('CHA', 6); addStat('DIS', 6); }
+          else if (cat === '仕事') { addStat('INT', 6); addStat('WLT', 6); }
+          else if (cat === 'マインド') { addStat('CHA', 10); addStat('DIS', 4); }
+          else { addStat('DIS', 8); addStat('CHA', 4); }
+        });
+      });
+
+      // 2. 目標集計
+      const goalRewards = {
+        today: { VIT: 0, STR: 0, INT: 7, DIS: 8, WLT: 0, CHA: 0 },
+        week:  { VIT: 0, STR: 0, INT: 17, DIS: 18, WLT: 0, CHA: 0 },
+        month: { VIT: 0, STR: 0, INT: 40, DIS: 40, WLT: 0, CHA: 0 },
+        year:  { VIT: 0, STR: 0, INT: 100, DIS: 0, WLT: 0, CHA: 100 },
+        life:  { VIT: 0, STR: 0, INT: 150, DIS: 0, WLT: 100, CHA: 250 }
+      };
+      let completedGoalsTotal = 0;
+      let completedLifeGoals = 0;
+      Object.keys(goalRewards).forEach(hz => {
+        const done = (appData.goals && appData.goals[hz] ? appData.goals[hz] : []).filter(g => g.completed).length;
+        completedGoalsTotal += done;
+        if (hz === 'life') completedLifeGoals += done;
+        const rw = goalRewards[hz];
+        Object.keys(rw).forEach(sk => addStat(sk, done * rw[sk]));
+      });
+      (appData.goalHistory || []).forEach(gh => {
+        const done = Number(gh.completedCount) || 0;
+        completedGoalsTotal += done;
+        const rw = goalRewards[gh.horizonId] || goalRewards.week;
+        Object.keys(rw).forEach(sk => addStat(sk, done * rw[sk]));
+      });
+
+      // 3. ToDo集計
+      const completedTasks = (appData.tasks || []).filter(t => t.completed).length;
+      addStat('DIS', completedTasks * 10);
+      addStat('INT', completedTasks * 5);
+
+      // 4. 健康・筋トレ集計
+      let healthLogDays = 0;
+      let calorieBalanceDays = 0;
+      let workoutDays = 0;
+      let totalWorkoutSets = 0;
+      const targetSleep = Number(appData.user && appData.user.targetSleep) || 7.5;
+      Object.entries(appData.healthLogs || {}).forEach(([d, l]) => {
+        if (!l) return;
+        const hasHealth = l.weight || l.sleepHours || l.calories > 0 || (l.burnedCalories !== null && l.burnedCalories !== undefined && l.burnedCalories !== '');
+        if (hasHealth) {
+          healthLogDays++;
+          addStat('VIT', 10);
+        }
+        if (l.sleepHours && Number(l.sleepHours) >= targetSleep) {
+          addStat('VIT', 8);
+          addStat('CHA', 4);
+        }
+        if (getCalorieBalance(l) !== null) {
+          calorieBalanceDays++;
+          addStat('VIT', 8);
+          addStat('DIS', 4);
+        }
+        if (Array.isArray(l.workout) && l.workout.length > 0) {
+          workoutDays++;
+          l.workout.forEach(w => {
+            const sets = Number(w.sets) || 0;
+            totalWorkoutSets += sets;
+            addStat('STR', 12 + sets * 4);
+            addStat('VIT', 3);
+          });
+        }
+      });
+
+      // 5. 家計簿集計
+      const financeItems = appData.finance || [];
+      const financeCount = financeItems.length;
+      addStat('WLT', financeCount * 6);
+      addStat('DIS', financeCount * 2);
+      const hasBudget = (appData.financeConfig && Number(appData.financeConfig.monthlyBudget) > 0);
+      if (hasBudget) {
+        addStat('WLT', 40);
+        addStat('DIS', 20);
+      }
+      const monthMap = {};
+      financeItems.forEach(f => {
+        if (f.category === '自己投資') addStat('INT', 15);
+        const ym = (f.date || '').slice(0, 7);
+        if (!ym) return;
+        if (!monthMap[ym]) monthMap[ym] = { inc: 0, exp: 0 };
+        if (f.type === 'income') monthMap[ym].inc += Number(f.amount) || 0;
+        else monthMap[ym].exp += Number(f.amount) || 0;
+      });
+      let surplusMonths = 0;
+      Object.values(monthMap).forEach(mm => {
+        if (mm.inc > 0 && mm.inc >= mm.exp) {
+          surplusMonths++;
+          addStat('WLT', 80);
+          addStat('DIS', 30);
+        }
+      });
+
+      // 6. 日記・自己分析
+      const diaryCount = (appData.diary || []).length;
+      addStat('INT', diaryCount * 12);
+      addStat('CHA', diaryCount * 10);
+      const p = appData.personality || {};
+      let profileFilled = 0;
+      if (p.mbti) profileFilled++;
+      if (p.enneagram) profileFilled++;
+      if (p.mission) profileFilled++;
+      if (Array.isArray(p.coreValues) && p.coreValues.length > 0) profileFilled++;
+      if (p.manual && (p.manual.energizers || p.manual.stressSignals || p.manual.recoveryRoutines)) profileFilled++;
+      addStat('CHA', profileFilled * 20);
+      addStat('INT', profileFilled * 20);
+
+      // ボーナスXP (将来モードや手動イベント用)
+      const bonusXp = (appData.rpg.bonusQuests || []).reduce((s, q) => s + (Number(q.xp) || 0), 0);
+      const actionXp = Object.values(statXp).reduce((s, v) => s + v, 0) + bonusXp;
+
+      const calcLevelFromXp = (xpVal) => {
+        let lv = 1;
+        let rem = Math.max(0, xpVal);
+        while (rem >= needXpForLevel(lv)) {
+          rem -= needXpForLevel(lv);
+          lv++;
+        }
+        const need = needXpForLevel(lv);
+        return { level: lv, currentLevelXp: rem, nextLevelXp: need, levelProgressPct: Math.min(100, Math.round((rem / need) * 100)) };
+      };
+      const preLvInfo = calcLevelFromXp(actionXp);
+
+      const metrics = {
+        actionXp,
+        habitSuccessCount,
+        maxHabitStreak,
+        workoutDays,
+        totalWorkoutSets,
+        healthLogDays,
+        calorieBalanceDays,
+        financeCount,
+        hasBudget,
+        surplusMonths,
+        diaryCount,
+        completedGoalsTotal,
+        completedLifeGoals,
+        preLevel: preLvInfo.level
+      };
+
+      // 実績判定
+      let achievementXp = 0;
+      let achievementCoins = 0;
+      const achievements = RPG_ACHIEVEMENTS.map(a => {
+        const alreadyUnlocked = !!(appData.rpg.unlockedAchievements && appData.rpg.unlockedAchievements[a.id]);
+        const conditionMet = a.check(metrics);
+        const unlocked = alreadyUnlocked || conditionMet;
+        if (unlocked) {
+          achievementXp += a.xp;
+          achievementCoins += a.coins;
+        }
+        return { ...a, unlocked, newlyEarned: conditionMet && !alreadyUnlocked, unlockedAt: (appData.rpg.unlockedAchievements && appData.rpg.unlockedAchievements[a.id]) || null };
+      });
+
+      const totalXp = actionXp + achievementXp;
+      const lvInfo = calcLevelFromXp(totalXp);
+
+      // コイン計算
+      const earnedCoins = Math.floor(actionXp / 5) + (lvInfo.level - 1) * 50 + achievementCoins;
+      const spentCoins = (appData.rpg.claimedRewards || []).reduce((s, c) => s + (Number(c.costCoins) || 0), 0);
+      const coins = Math.max(0, earnedCoins - spentCoins);
+
+      // 6大ステータス (0〜100 スコア)
+      const statDefs = [
+        { key: 'VIT', label: 'VIT 体力',   short: '体力',   color: '#10b981', desc: '体重・睡眠・栄養・カロリー収支' },
+        { key: 'STR', label: 'STR 筋力',   short: '筋力',   color: '#f43f5e', desc: '筋トレ種目・セット数' },
+        { key: 'INT', label: 'INT 知性',   short: '知性',   color: '#3b82f6', desc: '学習・日記・自己投資・目標' },
+        { key: 'DIS', label: 'DIS 規律',   short: '規律',   color: '#8b5cf6', desc: '習慣継続・ToDo・日次目標' },
+        { key: 'WLT', label: 'WLT 財力',   short: '財力',   color: '#f59e0b', desc: '家計簿・予算管理・月間黒字' },
+        { key: 'CHA', label: 'CHA 人間力', short: '人間力', color: '#06b6d4', desc: '生活/マインド・自己分析・人生目標' }
+      ];
+      const stats = statDefs.map(sd => {
+        const xp = statXp[sd.key] || 0;
+        const score = Math.min(100, Math.round(100 * (1 - Math.exp(-xp / 800))));
+        return { ...sd, xp, score };
+      });
+      const avgStatScore = stats.reduce((s, x) => s + x.score, 0) / stats.length;
+      const unlockedCount = achievements.filter(a => a.unlocked).length;
+      const achRatio = achievements.length > 0 ? unlockedCount / achievements.length : 0;
+      const humanScore = Math.round(avgStatScore * 7.5 + Math.min(150, lvInfo.level * 6) + achRatio * 100);
+
+      let rank = RPG_RANK_TIERS[0];
+      let nextRank = null;
+      for (let i = 0; i < RPG_RANK_TIERS.length; i++) {
+        if (humanScore >= RPG_RANK_TIERS[i].minScore) {
+          rank = RPG_RANK_TIERS[i];
+          nextRank = RPG_RANK_TIERS[i + 1] || null;
+        }
+      }
+
+      const lowestStat = [...stats].sort((a, b) => a.score - b.score)[0];
+
+      // 今日のデイリークエスト
+      const tHealth = appData.healthLogs[today] || {};
+      const yHealth = appData.healthLogs[yesterday] || {};
+      const hasMorningHealth = !!(tHealth.weight || tHealth.sleepHours || (yHealth.burnedCalories !== null && yHealth.burnedCalories !== undefined && yHealth.burnedCalories !== ''));
+      const hasTodayNutritionOrFinance = !!(tHealth.calories > 0 || tHealth.protein > 0 || financeItems.some(f => f.date === today));
+      const hasTodayWorkoutOrDiary = !!((Array.isArray(tHealth.workout) && tHealth.workout.length > 0) || (appData.diary || []).some(d => d.date === today));
+      const hasTodayGoalOrTask = !!((appData.goals && appData.goals.today && appData.goals.today.some(g => g.completed)) || completedTasks > 0);
+
+      const dailyQuests = [
+        { id: 'dq_morning', title: '朝の健康チェック（体重・睡眠・昨日消費Cal）', xp: 25, done: hasMorningHealth, tab: 'health', icon: 'fa-sun text-amber-400' },
+        { id: 'dq_habit',   title: '今日の習慣を1つ以上達成する',                 xp: 25, done: todayHabitSuccess > 0, tab: 'habits', icon: 'fa-fire text-emerald-400' },
+        { id: 'dq_goal',    title: '今日の目標またはToDoを進める',               xp: 25, done: hasTodayGoalOrTask, tab: 'goals', icon: 'fa-compass text-indigo-400' },
+        { id: 'dq_fin',     title: '本日の家計簿または食事栄養を記録する',       xp: 25, done: hasTodayNutritionOrFinance, tab: 'finance', icon: 'fa-coins text-amber-400' },
+        { id: 'dq_growth',  title: '筋トレまたは日記で自己成長を記録する',       xp: 30, done: hasTodayWorkoutOrDiary, tab: 'health', icon: 'fa-dumbbell text-rose-400' }
+      ];
+
+      // 装備称号
+      const unlockedTitles = achievements.filter(a => a.unlocked && a.title).map(a => a.title);
+      let equippedTitle = appData.rpg.equippedTitle;
+      if (!equippedTitle || !unlockedTitles.includes(equippedTitle)) {
+        equippedTitle = unlockedTitles[unlockedTitles.length - 1] || '見習い冒険者';
+      }
+
+      return {
+        ...lvInfo,
+        totalXp,
+        actionXp,
+        achievementXp,
+        coins,
+        earnedCoins,
+        spentCoins,
+        stats,
+        humanScore,
+        rank,
+        nextRank,
+        lowestStat,
+        achievements,
+        unlockedCount,
+        unlockedTitles,
+        equippedTitle,
+        dailyQuests,
+        metrics
+      };
+    }
+
+    function showRpgToast(title, body, accent = 'amber') {
+      const box = document.getElementById('rpg-toast-container');
+      if (!box) return;
+      const borderMap = {
+        amber: 'border-amber-400/50 bg-slate-900/95',
+        emerald: 'border-emerald-400/50 bg-slate-900/95',
+        indigo: 'border-indigo-400/50 bg-slate-900/95'
+      };
+      const iconMap = {
+        amber: 'fa-crown text-amber-400',
+        emerald: 'fa-trophy text-emerald-400',
+        indigo: 'fa-sparkles text-indigo-400'
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto p-3.5 rounded-2xl border shadow-2xl backdrop-blur-md flex items-start gap-3 view-animate ${borderMap[accent] || borderMap.amber}`;
+      el.innerHTML = `
+        <div class="w-8 h-8 rounded-xl bg-slate-800 flex items-center justify-center shrink-0">
+          <i class="fa-solid ${iconMap[accent] || iconMap.amber}"></i>
+        </div>
+        <div class="min-w-0 flex-1 text-xs">
+          <div class="font-extrabold text-white">${escapeHtml(title)}</div>
+          <div class="text-slate-300 mt-0.5 leading-snug">${escapeHtml(body)}</div>
+        </div>
+      `;
+      box.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transition = 'opacity 0.3s';
+        setTimeout(() => el.remove(), 320);
+      }, 4500);
+    }
+
+    function checkRpgMilestones(silent = false) {
+      ensureRpgSchema();
+      const state = computeLifeRpgState();
+      let changed = false;
+      const isInitialBaseline = appData.rpg.lastKnownLevel === 0;
+
+      state.achievements.forEach(a => {
+        if (a.newlyEarned) {
+          appData.rpg.unlockedAchievements[a.id] = getTodayStr();
+          changed = true;
+          if (!silent && !isInitialBaseline) {
+            showRpgToast(`実績解除: ${a.name}`, `+${a.xp} XP / +${a.coins} コイン・称号「${a.title}」獲得`, 'emerald');
+          }
+        }
+      });
+
+      if (state.level > appData.rpg.lastKnownLevel) {
+        const prevLv = appData.rpg.lastKnownLevel;
+        appData.rpg.lastKnownLevel = state.level;
+        changed = true;
+        if (!silent && !isInitialBaseline && prevLv > 0) {
+          if (typeof confetti === 'function') {
+            try { confetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } }); } catch (e) {}
+          }
+          showRpgToast(`LEVEL UP! Lv.${state.level}`, `ランク ${state.rank.code} (${state.rank.name}) · ボーナス +50 コイン`, 'amber');
+        }
+      }
+      return changed;
+    }
+
     // --- ストレージ管理 ---
     function loadAppData() {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -534,6 +967,7 @@
         saveAppData();
       }
       ensureFinanceSchema();
+      ensureRpgSchema();
 
       // 人生目標28個の初回自動登録チェック（既に保存済みのブラウザでも反映）
       if (!localStorage.getItem('lifehub_life_goals_seeded_v1')) {
@@ -548,10 +982,14 @@
         saveAppData();
       }
 
+      if (checkRpgMilestones(true)) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
+      }
       updateGlobalBadges();
     }
 
     function saveAppData(skipCloudPush = false) {
+      checkRpgMilestones(false);
       appData._updatedAt = Date.now();
       localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
       updateGlobalBadges();
@@ -796,6 +1234,8 @@
         if (remoteTs > localTs) {
           appData = { ...getEmptyData(), ...remoteData };
           ensureFinanceSchema();
+          ensureRpgSchema();
+          checkRpgMilestones(true);
           localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
           updateGlobalBadges();
           renderCurrentView();
@@ -934,6 +1374,12 @@
       const pendingTasks = appData.tasks.filter(t => !t.completed).length;
       const taskBadge = document.getElementById('badge-tasks-count');
       if (taskBadge) taskBadge.textContent = pendingTasks;
+
+      const rpgBadge = document.getElementById('badge-rpg-level');
+      if (rpgBadge) {
+        const rpgState = computeLifeRpgState();
+        rpgBadge.textContent = `Lv.${rpgState.level}`;
+      }
     }
 
     function openGoogleCalendar() {
@@ -977,6 +1423,7 @@
 
       switch (currentTab) {
         case 'home': renderHomeView(container); break;
+        case 'rpg': renderRpgView(container); break;
         case 'habits': renderHabitsView(container); break;
         case 'goals': renderGoalsView(container); break;
         case 'tasks': renderTasksView(container); break;
@@ -1005,6 +1452,8 @@
       const healthYesterday = appData.healthLogs[yesterday] || null;
       const yesterdayBalance = getCalorieBalance(healthYesterday);
       const pendingTasks = appData.tasks.filter(t => !t.completed);
+      const rpg = computeLifeRpgState();
+      const dqDone = rpg.dailyQuests.filter(q => q.done).length;
 
       container.innerHTML = `
         <div class="space-y-6">
@@ -1027,6 +1476,31 @@
                 <button onclick="openFinanceModal()" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-xs font-bold text-slate-950 shadow-md shadow-amber-500/20 transition-all flex items-center gap-1.5">
                   <i class="fa-solid fa-coins"></i> 家計記録
                 </button>
+              </div>
+            </div>
+
+            <!-- コンパクト RPG ステータスバー -->
+            <div onclick="navigateTab('rpg')" class="relative z-10 mt-4 pt-4 border-t border-hub-border/70 cursor-pointer group flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div class="flex items-center gap-3 min-w-0">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br ${rpg.rank.badgeBg} flex items-center justify-center font-black text-white text-sm shadow-md shrink-0">${rpg.rank.code}</div>
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-2 text-xs">
+                    <span class="font-extrabold text-white">Lv.${rpg.level}</span>
+                    <span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px] font-bold">${escapeHtml(rpg.equippedTitle)}</span>
+                    <span class="text-slate-400 text-[11px]">ランク ${rpg.rank.code} (${rpg.rank.name}) · ${rpg.rank.percentile}</span>
+                  </div>
+                  <div class="flex items-center gap-2 mt-1.5">
+                    <div class="w-36 sm:w-52 bg-slate-800 rounded-full h-1.5 overflow-hidden">
+                      <div class="bg-gradient-to-r from-amber-400 to-orange-500 h-1.5 rounded-full" style="width:${rpg.levelProgressPct}%"></div>
+                    </div>
+                    <span class="text-[10px] text-slate-400">${rpg.currentLevelXp} / ${rpg.nextLevelXp} XP</span>
+                  </div>
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center gap-3 text-xs shrink-0">
+                <span class="px-2.5 py-1 rounded-lg bg-slate-900/70 border border-hub-border text-amber-300 font-bold"><i class="fa-solid fa-coins mr-1"></i>${rpg.coins.toLocaleString()}</span>
+                <span class="px-2.5 py-1 rounded-lg bg-slate-900/70 border border-hub-border text-emerald-300 font-semibold">デイリー ${dqDone}/${rpg.dailyQuests.length}</span>
+                <span class="text-slate-400 group-hover:text-white transition-colors text-[11px]">RPG画面へ <i class="fa-solid fa-chevron-right ml-0.5"></i></span>
               </div>
             </div>
           </div>
@@ -2972,6 +3446,458 @@
       `;
     }
 
+    // ==========================================
+    // 人生RPG (Life RPG Core) ビュー
+    // ==========================================
+    let rpgViewState = { subTab: 'rewards', achFilter: 'all' };
+    let rpgRadarChartInstance = null;
+
+    function setRpgSubTab(tab) {
+      rpgViewState.subTab = tab;
+      renderCurrentView();
+    }
+
+    function setRpgAchFilter(f) {
+      rpgViewState.achFilter = f;
+      renderCurrentView();
+    }
+
+    function equipRpgTitle(title) {
+      ensureRpgSchema();
+      appData.rpg.equippedTitle = title;
+      saveAppData();
+      showRpgToast('称号を変更しました', `「${title}」を装備しました`, 'indigo');
+      renderCurrentView();
+    }
+
+    function claimRpgReward(id) {
+      ensureRpgSchema();
+      const rpg = computeLifeRpgState();
+      const rw = (appData.rpg.customRewards || []).find(x => x.id === id);
+      if (!rw) return;
+      if (rpg.level < (Number(rw.minLevel) || 1)) return alert(`Lv.${rw.minLevel} 以上で解放されます`);
+      if (rpg.coins < (Number(rw.costCoins) || 0)) return alert(`コインが足りません（必要: ${rw.costCoins} / 所持: ${rpg.coins}）`);
+      if (rw.repeatable === false && (appData.rpg.claimedRewards || []).some(c => c.rewardId === rw.id)) {
+        return alert('この1回限定のご褒美はすでに受け取り済みです');
+      }
+      if (!confirm(`「${rw.title}」を ${Number(rw.costCoins).toLocaleString()} コインと交換しますか？`)) return;
+      appData.rpg.claimedRewards.unshift({
+        id: 'cl_' + Date.now(),
+        rewardId: rw.id,
+        title: rw.title,
+        costCoins: Number(rw.costCoins) || 0,
+        claimedAt: getTodayStr()
+      });
+      saveAppData();
+      if (typeof confetti === 'function') {
+        try { confetti({ particleCount: 70, spread: 60, origin: { y: 0.65 } }); } catch (e) {}
+      }
+      showRpgToast('ご褒美を獲得しました！', `${rw.title} (-${Number(rw.costCoins).toLocaleString()} コイン)`, 'amber');
+      renderCurrentView();
+    }
+
+    function openRewardModal(editId = null) {
+      ensureRpgSchema();
+      const rw = editId ? (appData.rpg.customRewards || []).find(x => x.id === editId) : null;
+      const icons = ['fa-gift', 'fa-mug-hot', 'fa-spa', 'fa-utensils', 'fa-plane', 'fa-gamepad', 'fa-book', 'fa-ticket', 'fa-crown'];
+      const curIcon = (rw && rw.icon) ? rw.icon : 'fa-gift';
+      const m = document.getElementById('modal-container');
+      m.innerHTML = `
+        <div class="bg-hub-card border border-hub-border rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-4">
+          <div class="flex items-center justify-between pb-3 border-b border-hub-border">
+            <h3 class="font-bold text-white text-base">${rw ? 'ご褒美を編集' : '新しいご褒美を追加'}</h3>
+            <button onclick="closeModal()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+          <div class="space-y-3 text-xs">
+            <div>
+              <label class="block text-slate-400 mb-1">ご褒美の内容</label>
+              <input type="text" id="rw-title" value="${rw ? escapeHtml(rw.title) : ''}" placeholder="例: 欲しかったスニーカーを買う" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100">
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-slate-400 mb-1">必要コイン</label>
+                <input type="number" inputmode="numeric" id="rw-cost" value="${rw ? rw.costCoins : 300}" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100 font-bold">
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1">解放レベル (Lv以上)</label>
+                <input type="number" inputmode="numeric" min="1" id="rw-min-lv" value="${rw ? rw.minLevel : 1}" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100">
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-slate-400 mb-1">アイコン</label>
+                <select id="rw-icon" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100">
+                  ${icons.map(ic => `<option value="${ic}" ${curIcon === ic ? 'selected' : ''}>${ic.replace('fa-', '')}</option>`).join('')}
+                </select>
+              </div>
+              <div class="flex items-end pb-1">
+                <label class="inline-flex items-center gap-2 text-slate-200 cursor-pointer">
+                  <input type="checkbox" id="rw-repeatable" ${!rw || rw.repeatable !== false ? 'checked' : ''} class="rounded">
+                  <span>何度でも交換可能</span>
+                </label>
+              </div>
+            </div>
+          </div>
+          <div class="pt-3 border-t border-hub-border flex justify-end gap-2">
+            <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs">キャンセル</button>
+            <button data-id="${rw ? escapeHtml(rw.id) : ''}" onclick="submitRewardModal(this.dataset.id)" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs">${rw ? '更新する' : '追加する'}</button>
+          </div>
+        </div>
+      `;
+      m.classList.remove('hidden');
+    }
+
+    function submitRewardModal(editId) {
+      ensureRpgSchema();
+      const title = (document.getElementById('rw-title')?.value || '').trim();
+      if (!title) return alert('ご褒美の内容を入力してください');
+      const costCoins = Math.max(10, parseInt(document.getElementById('rw-cost')?.value, 10) || 100);
+      const minLevel = Math.max(1, parseInt(document.getElementById('rw-min-lv')?.value, 10) || 1);
+      const icon = document.getElementById('rw-icon')?.value || 'fa-gift';
+      const repeatable = !!document.getElementById('rw-repeatable')?.checked;
+
+      if (editId) {
+        const idx = appData.rpg.customRewards.findIndex(x => x.id === editId);
+        if (idx >= 0) {
+          appData.rpg.customRewards[idx] = { ...appData.rpg.customRewards[idx], title, costCoins, minLevel, icon, repeatable };
+        }
+      } else {
+        appData.rpg.customRewards.push({
+          id: 'rw_' + Date.now(),
+          title,
+          costCoins,
+          minLevel,
+          icon,
+          repeatable
+        });
+      }
+      saveAppData();
+      closeModal();
+      renderCurrentView();
+    }
+
+    function deleteCustomReward(id) {
+      if (!confirm('このご褒美をリストから削除しますか？')) return;
+      ensureRpgSchema();
+      appData.rpg.customRewards = (appData.rpg.customRewards || []).filter(x => x.id !== id);
+      saveAppData();
+      renderCurrentView();
+    }
+
+    function renderRpgView(container) {
+      const rpg = computeLifeRpgState();
+      const dqDone = rpg.dailyQuests.filter(q => q.done).length;
+      const dqPct = Math.round((dqDone / rpg.dailyQuests.length) * 100);
+      const nextRankDiff = rpg.nextRank ? Math.max(1, rpg.nextRank.minScore - rpg.humanScore) : 0;
+
+      const subTabBtnCls = (active) => active
+        ? 'px-4 py-2 rounded-xl bg-amber-500 text-slate-950 font-bold text-xs shadow-md shadow-amber-500/20'
+        : 'px-4 py-2 rounded-xl bg-hub-sidebar border border-hub-border text-slate-300 hover:text-white text-xs font-semibold';
+
+      let subContentHtml = '';
+      if (rpgViewState.subTab === 'rewards') {
+        const rewards = appData.rpg.customRewards || [];
+        const claimed = (appData.rpg.claimedRewards || []).slice(0, 8);
+        subContentHtml = `
+          <div class="space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 class="font-bold text-white text-base flex items-center gap-2"><i class="fa-solid fa-gift text-amber-400"></i> ご褒美ショップ</h3>
+                <p class="text-xs text-slate-400 mt-0.5">日々の行動とレベルアップで貯めたライフコインを、自分への報酬と交換できます。</p>
+              </div>
+              <button onclick="openRewardModal()" class="self-start sm:self-auto px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5">
+                <i class="fa-solid fa-plus"></i> ご褒美を追加
+              </button>
+            </div>
+            ${rewards.length === 0 ? `
+              <div class="p-8 text-center rounded-2xl bg-hub-sidebar border border-hub-border text-xs text-slate-400">ご褒美がまだありません。「ご褒美を追加」から自分のモチベーションになる報酬を設定しましょう。</div>
+            ` : `
+              <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                ${rewards.map(rw => {
+                  const minLv = Number(rw.minLevel) || 1;
+                  const cost = Number(rw.costCoins) || 0;
+                  const alreadyOneTime = rw.repeatable === false && (appData.rpg.claimedRewards || []).some(c => c.rewardId === rw.id);
+                  const lvOk = rpg.level >= minLv;
+                  const coinOk = rpg.coins >= cost;
+                  const canClaim = lvOk && coinOk && !alreadyOneTime;
+                  return `
+                    <div class="p-4 rounded-2xl bg-hub-sidebar border ${canClaim ? 'border-amber-500/40' : 'border-hub-border'} flex flex-col justify-between gap-3">
+                      <div class="flex items-start justify-between gap-2">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                          <div class="w-9 h-9 rounded-xl ${canClaim ? 'bg-amber-500/20 text-amber-300' : 'bg-slate-800 text-slate-400'} flex items-center justify-center shrink-0">
+                            <i class="fa-solid ${escapeHtml(rw.icon || 'fa-gift')}"></i>
+                          </div>
+                          <div class="min-w-0">
+                            <h4 class="font-bold text-white text-xs sm:text-sm leading-snug">${escapeHtml(rw.title)}</h4>
+                            <div class="flex flex-wrap items-center gap-1.5 mt-1 text-[10px]">
+                              <span class="px-1.5 py-0.5 rounded ${lvOk ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400'}">解放 Lv.${minLv}</span>
+                              ${rw.repeatable === false ? '<span class="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300">1回限定</span>' : '<span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">反復OK</span>'}
+                            </div>
+                          </div>
+                        </div>
+                        <div class="flex items-center gap-1 shrink-0">
+                          <button type="button" data-id="${escapeHtml(rw.id)}" onclick="openRewardModal(this.dataset.id)" class="p-1 text-slate-400 hover:text-blue-300 text-xs" title="編集"><i class="fa-solid fa-pen"></i></button>
+                          <button type="button" data-id="${escapeHtml(rw.id)}" onclick="deleteCustomReward(this.dataset.id)" class="p-1 text-slate-400 hover:text-rose-400 text-xs" title="削除"><i class="fa-solid fa-trash-can"></i></button>
+                        </div>
+                      </div>
+                      <div class="flex items-center justify-between pt-2 border-t border-hub-border/60">
+                        <span class="text-xs font-extrabold ${coinOk ? 'text-amber-300' : 'text-slate-400'}"><i class="fa-solid fa-coins mr-1"></i>${cost.toLocaleString()}</span>
+                        <button type="button" data-id="${escapeHtml(rw.id)}" onclick="claimRpgReward(this.dataset.id)" ${canClaim ? '' : 'disabled'} class="px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${alreadyOneTime ? 'bg-emerald-500/20 text-emerald-300 cursor-default' : canClaim ? 'bg-amber-500 hover:bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-500 cursor-not-allowed'}">
+                          ${alreadyOneTime ? '交換済み' : !lvOk ? `Lv.${minLv}必要` : !coinOk ? 'コイン不足' : '受け取る'}
+                        </button>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            `}
+            ${claimed.length > 0 ? `
+              <div class="pt-3 border-t border-hub-border">
+                <h4 class="text-xs font-bold text-slate-300 mb-2">最近受け取ったご褒美</h4>
+                <div class="flex flex-wrap gap-2">
+                  ${claimed.map(c => `<span class="px-2.5 py-1 rounded-lg bg-hub-sidebar border border-hub-border text-[11px] text-slate-300"><i class="fa-solid fa-check text-emerald-400 mr-1"></i>${escapeHtml(c.title)} <span class="text-slate-500">(${c.claimedAt})</span></span>`).join('')}
+                </div>
+              </div>
+            ` : ''}
+          </div>
+        `;
+      } else if (rpgViewState.subTab === 'achievements') {
+        const tierStyle = {
+          bronze:   'bg-amber-700/20 text-amber-300 border-amber-600/30',
+          silver:   'bg-slate-400/20 text-slate-200 border-slate-400/30',
+          gold:     'bg-yellow-500/20 text-yellow-300 border-yellow-400/40',
+          platinum: 'bg-cyan-500/20 text-cyan-200 border-cyan-400/40'
+        };
+        const filteredAchs = rpg.achievements.filter(a => {
+          if (rpgViewState.achFilter === 'unlocked') return a.unlocked;
+          if (rpgViewState.achFilter === 'locked') return !a.unlocked;
+          return true;
+        });
+        subContentHtml = `
+          <div class="space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 class="font-bold text-white text-base flex items-center gap-2"><i class="fa-solid fa-trophy text-yellow-400"></i> 実績 & 称号 (${rpg.unlockedCount} / ${rpg.achievements.length})</h3>
+                <p class="text-xs text-slate-400 mt-0.5">解除した実績の称号をプロフィールに装備できます。</p>
+              </div>
+              <div class="flex gap-1.5 text-xs">
+                <button onclick="setRpgAchFilter('all')" class="px-3 py-1.5 rounded-lg ${rpgViewState.achFilter === 'all' ? 'bg-blue-600 text-white font-bold' : 'bg-hub-sidebar text-slate-400 border border-hub-border'}">すべて</button>
+                <button onclick="setRpgAchFilter('unlocked')" class="px-3 py-1.5 rounded-lg ${rpgViewState.achFilter === 'unlocked' ? 'bg-emerald-600 text-white font-bold' : 'bg-hub-sidebar text-slate-400 border border-hub-border'}">解除済み</button>
+                <button onclick="setRpgAchFilter('locked')" class="px-3 py-1.5 rounded-lg ${rpgViewState.achFilter === 'locked' ? 'bg-slate-700 text-white font-bold' : 'bg-hub-sidebar text-slate-400 border border-hub-border'}">未解除</button>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              ${filteredAchs.map(a => {
+                const isEquipped = rpg.equippedTitle === a.title;
+                return `
+                  <div class="p-4 rounded-2xl border transition-all ${a.unlocked ? 'bg-hub-sidebar border-amber-500/30' : 'bg-hub-sidebar/40 border-hub-border/60 opacity-75'} flex flex-col justify-between gap-3">
+                    <div>
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="px-2 py-0.5 rounded border text-[10px] font-bold uppercase ${tierStyle[a.tier] || tierStyle.bronze}">${a.tier} · ${escapeHtml(a.category)}</span>
+                        ${a.unlocked ? `<span class="text-[11px] text-emerald-400 font-bold"><i class="fa-solid fa-circle-check mr-1"></i>解除済み</span>` : `<span class="text-[11px] text-slate-500"><i class="fa-solid fa-lock mr-1"></i>未解除</span>`}
+                      </div>
+                      <h4 class="font-bold text-white text-sm mt-2">${escapeHtml(a.name)}</h4>
+                      <p class="text-[11px] text-slate-400 mt-1 leading-relaxed">${escapeHtml(a.desc)}</p>
+                    </div>
+                    <div class="flex items-center justify-between pt-2 border-t border-hub-border/60 text-[11px]">
+                      <span class="text-slate-300">+${a.xp} XP · +${a.coins} コイン</span>
+                      ${a.unlocked && a.title ? `
+                        <button type="button" data-title="${escapeHtml(a.title)}" onclick="equipRpgTitle(this.dataset.title)" class="px-2.5 py-1 rounded-lg font-bold ${isEquipped ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-indigo-600 hover:bg-indigo-500 text-white'}">
+                          ${isEquipped ? '装備中' : `称号「${escapeHtml(a.title)}」`}
+                        </button>
+                      ` : `<span class="text-slate-500">称号: ${escapeHtml(a.title)}</span>`}
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `;
+      } else {
+        subContentHtml = `
+          <div class="space-y-6">
+            <div>
+              <h3 class="font-bold text-white text-base flex items-center gap-2"><i class="fa-solid fa-ranking-star text-cyan-400"></i> 人間ランキング階級（総合スコア: ${rpg.humanScore} pt）</h3>
+              <p class="text-xs text-slate-400 mt-0.5">6大ステータスのバランス・レベル・実績達成率から算出される人生総合ランクです（パーセンタイルはモデル基準の推定値）。</p>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              ${RPG_RANK_TIERS.map(rt => {
+                const isCur = rpg.rank.code === rt.code;
+                const reached = rpg.humanScore >= rt.minScore;
+                return `
+                  <div class="p-4 rounded-2xl border transition-all ${isCur ? 'bg-amber-500/10 border-amber-400 shadow-lg shadow-amber-500/10' : reached ? 'bg-hub-sidebar border-hub-border' : 'bg-hub-sidebar/40 border-hub-border/50 opacity-65'}">
+                    <div class="flex items-center justify-between">
+                      <span class="w-9 h-9 rounded-xl bg-gradient-to-br ${rt.badgeBg} flex items-center justify-center font-black text-white text-sm">${rt.code}</span>
+                      ${isCur ? '<span class="px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-extrabold">現在ランク</span>' : `<span class="text-[11px] text-slate-400">${rt.minScore} pt〜</span>`}
+                    </div>
+                    <div class="mt-3 font-bold text-white text-sm">${escapeHtml(rt.name)}</div>
+                    <div class="text-[11px] text-slate-400 mt-0.5">目安: ${rt.percentile}</div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+
+            <div class="p-4 rounded-2xl bg-hub-sidebar border border-hub-border space-y-2">
+              <div class="flex items-center justify-between">
+                <h4 class="font-bold text-white text-sm flex items-center gap-2"><i class="fa-solid fa-puzzle-piece text-indigo-400"></i> ライフモード拡張スロット（時期別モード用）</h4>
+                <span class="px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 text-[10px] border border-hub-border">${LIFE_MODE_REGISTRY.length === 0 ? 'ベーシック構成' : `${LIFE_MODE_REGISTRY.length}モード登録`}</span>
+              </div>
+              <p class="text-xs text-slate-400 leading-relaxed">
+                人生のフェーズに合わせて、必要なときに <b class="text-slate-200">合計資産モード / 就活・キャリアモード / 結婚モード / 旅行記録モード</b> などを追加し、専用クエストや実績をこのRPGシステムへそのまま連動できる構造になっています。現在は基本のライフコアのみで動作しています。
+              </p>
+            </div>
+          </div>
+        `;
+      }
+
+      container.innerHTML = `
+        <div class="space-y-6">
+          <!-- プレイヤーカード -->
+          <div class="bg-gradient-to-br from-hub-card via-hub-sidebar to-slate-900 border border-amber-500/30 rounded-2xl p-5 sm:p-6 shadow-xl">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+              <div class="flex items-center gap-4">
+                <div class="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-br ${rpg.rank.badgeBg} flex flex-col items-center justify-center text-white shadow-xl shrink-0">
+                  <span class="text-[10px] font-bold opacity-80">RANK</span>
+                  <span class="text-2xl sm:text-3xl font-black leading-none">${rpg.rank.code}</span>
+                </div>
+                <div class="min-w-0 space-y-1.5">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <h2 class="text-xl sm:text-2xl font-extrabold text-white">${escapeHtml(appData.user.name)}</h2>
+                    <span class="px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs font-extrabold">Lv.${rpg.level}</span>
+                    <span class="px-2.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-200 border border-indigo-500/30 text-[11px] font-bold"><i class="fa-solid fa-tag mr-1"></i>${escapeHtml(rpg.equippedTitle)}</span>
+                  </div>
+                  <div class="text-xs text-slate-300">
+                    人間ランキング: <b class="${rpg.rank.color}">${rpg.rank.name} (${rpg.rank.percentile})</b> · スコア <b class="text-white">${rpg.humanScore} pt</b>
+                    ${rpg.nextRank ? `<span class="text-slate-400 ml-1">(次の ${rpg.nextRank.code} まであと ${nextRankDiff} pt)</span>` : '<span class="text-yellow-300 ml-1">(最高ランク到達！)</span>'}
+                  </div>
+                  <div class="flex items-center gap-3 pt-1">
+                    <div class="flex-1 max-w-xs bg-slate-800 rounded-full h-2.5 overflow-hidden">
+                      <div class="bg-gradient-to-r from-amber-400 via-orange-400 to-rose-400 h-2.5 rounded-full transition-all" style="width:${rpg.levelProgressPct}%"></div>
+                    </div>
+                    <span class="text-[11px] text-slate-300 font-semibold">${rpg.currentLevelXp} / ${rpg.nextLevelXp} XP (累計 ${rpg.totalXp.toLocaleString()})</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-3 gap-2.5 shrink-0">
+                <div class="p-3 rounded-xl bg-slate-900/70 border border-hub-border text-center">
+                  <div class="text-[10px] text-slate-400">所持コイン</div>
+                  <div class="text-base sm:text-lg font-extrabold text-amber-300 mt-0.5"><i class="fa-solid fa-coins mr-1 text-xs"></i>${rpg.coins.toLocaleString()}</div>
+                </div>
+                <div class="p-3 rounded-xl bg-slate-900/70 border border-hub-border text-center">
+                  <div class="text-[10px] text-slate-400">実績解除</div>
+                  <div class="text-base sm:text-lg font-extrabold text-emerald-400 mt-0.5">${rpg.unlockedCount}/${rpg.achievements.length}</div>
+                </div>
+                <div class="p-3 rounded-xl bg-slate-900/70 border border-hub-border text-center">
+                  <div class="text-[10px] text-slate-400">デイリー</div>
+                  <div class="text-base sm:text-lg font-extrabold text-cyan-300 mt-0.5">${dqDone}/${rpg.dailyQuests.length}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 6大ステータス & デイリークエスト -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div class="bg-hub-card border border-hub-border rounded-2xl p-5 space-y-4">
+              <div class="flex items-center justify-between">
+                <h3 class="font-bold text-white text-base flex items-center gap-2"><i class="fa-solid fa-chart-simple text-indigo-400"></i> 6大ステータス</h3>
+                <span class="text-[11px] text-slate-400">伸びしろ: <b class="text-cyan-300">${escapeHtml(rpg.lowestStat.short)}</b> (${escapeHtml(rpg.lowestStat.desc)})</span>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                <div class="h-56"><canvas id="rpgRadarChart"></canvas></div>
+                <div class="space-y-2.5">
+                  ${rpg.stats.map(st => `
+                    <div class="space-y-1">
+                      <div class="flex items-center justify-between text-xs">
+                        <span class="font-bold text-slate-200">${escapeHtml(st.label)}</span>
+                        <span class="text-white font-extrabold">${st.score} <span class="text-[10px] text-slate-400 font-normal">(${st.xp} XP)</span></span>
+                      </div>
+                      <div class="w-full bg-slate-800 rounded-full h-1.5 overflow-hidden">
+                        <div class="h-1.5 rounded-full" style="width:${st.score}%; background:${st.color}"></div>
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            </div>
+
+            <div class="bg-hub-card border border-hub-border rounded-2xl p-5 space-y-4">
+              <div class="flex items-center justify-between">
+                <h3 class="font-bold text-white text-base flex items-center gap-2"><i class="fa-solid fa-scroll text-emerald-400"></i> デイリークエスト (${getTodayStr()})</h3>
+                <span class="text-xs font-bold text-emerald-400">${dqPct}% 達成</span>
+              </div>
+              <div class="w-full bg-slate-800 rounded-full h-1.5 overflow-hidden">
+                <div class="bg-emerald-400 h-1.5 rounded-full transition-all" style="width:${dqPct}%"></div>
+              </div>
+              <div class="space-y-2">
+                ${rpg.dailyQuests.map(q => `
+                  <div onclick="navigateTab('${q.tab}')" class="cursor-pointer p-3 rounded-xl border transition-all flex items-center justify-between gap-3 ${q.done ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-hub-sidebar border-hub-border hover:border-slate-500'}">
+                    <div class="flex items-center gap-3 min-w-0">
+                      <div class="w-7 h-7 rounded-lg flex items-center justify-center text-xs shrink-0 ${q.done ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800'}">
+                        <i class="fa-solid ${q.done ? 'fa-check' : q.icon}"></i>
+                      </div>
+                      <span class="text-xs font-medium truncate ${q.done ? 'text-emerald-200 line-through' : 'text-slate-100'}">${escapeHtml(q.title)}</span>
+                    </div>
+                    <span class="text-[11px] font-bold shrink-0 ${q.done ? 'text-emerald-400' : 'text-amber-300'}">+${q.xp} XP</span>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+
+          <!-- サブタブ切替 & コンテンツ -->
+          <div class="bg-hub-card border border-hub-border rounded-2xl p-5 space-y-5">
+            <div class="flex flex-wrap gap-2 pb-4 border-b border-hub-border">
+              <button onclick="setRpgSubTab('rewards')" class="${subTabBtnCls(rpgViewState.subTab === 'rewards')}"><i class="fa-solid fa-gift mr-1.5"></i>ご褒美ショップ</button>
+              <button onclick="setRpgSubTab('achievements')" class="${subTabBtnCls(rpgViewState.subTab === 'achievements')}"><i class="fa-solid fa-trophy mr-1.5"></i>実績 & 称号</button>
+              <button onclick="setRpgSubTab('ranking')" class="${subTabBtnCls(rpgViewState.subTab === 'ranking')}"><i class="fa-solid fa-ranking-star mr-1.5"></i>人間ランキング & 拡張</button>
+            </div>
+            ${subContentHtml}
+          </div>
+        </div>
+      `;
+
+      setTimeout(() => initRpgRadarChart(rpg.stats), 50);
+    }
+
+    function initRpgRadarChart(stats) {
+      if (rpgRadarChartInstance) {
+        rpgRadarChartInstance.destroy();
+        rpgRadarChartInstance = null;
+      }
+      const ctx = document.getElementById('rpgRadarChart');
+      if (!ctx) return;
+      rpgRadarChartInstance = new Chart(ctx, {
+        type: 'radar',
+        data: {
+          labels: stats.map(s => s.short),
+          datasets: [{
+            label: 'ステータス',
+            data: stats.map(s => s.score),
+            backgroundColor: 'rgba(245, 158, 11, 0.22)',
+            borderColor: '#f59e0b',
+            pointBackgroundColor: '#fbbf24',
+            borderWidth: 2
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            r: {
+              min: 0,
+              max: 100,
+              ticks: { display: false, stepSize: 25 },
+              grid: { color: 'rgba(255,255,255,0.08)' },
+              angleLines: { color: 'rgba(255,255,255,0.08)' },
+              pointLabels: { color: '#cbd5e1', font: { size: 11, weight: 'bold' } }
+            }
+          }
+        }
+      });
+    }
+
     function renderSettingsView(container) {
       const syncCfg = getSyncConfig();
       const syncConfigured = isSyncConfigured();
@@ -4209,6 +5135,8 @@
           if (confirm('現在のデータを上書きして復元しますか？')) {
             appData = { ...getEmptyData(), ...parsed };
             ensureFinanceSchema();
+            ensureRpgSchema();
+            checkRpgMilestones(true);
             saveAppData(); alert('復元しました'); renderCurrentView();
           }
         } catch (err) { alert('不正なJSONファイルです'); }
