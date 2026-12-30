@@ -26,6 +26,11 @@
       "name": "収支を記録",
       "short_name": "家計簿",
       "url": "./index.html?quick=finance"
+    },
+    {
+      "name": "ボディメイク",
+      "short_name": "ボディメイク",
+      "url": "./index.html?quick=bodymake"
     }
   ],
   "icons": [

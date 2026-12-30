@@ -141,6 +141,14 @@
         </div>
       </button>
 
+      <button onclick="navigateTab('bodymake')" data-tab="bodymake" class="nav-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:text-white hover:bg-hub-card transition-all">
+        <div class="flex items-center gap-3">
+          <i class="fa-solid fa-bolt w-5 text-center text-cyan-400"></i>
+          <span>ボディメイク</span>
+        </div>
+        <span id="badge-bm-days" class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300">--日</span>
+      </button>
+
       <button onclick="navigateTab('finance')" data-tab="finance" class="nav-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:text-white hover:bg-hub-card transition-all">
         <i class="fa-solid fa-wallet w-5 text-center text-amber-400"></i>
         <span>家計簿</span>
@@ -224,6 +232,12 @@
             <button onclick="openWorkoutAddModal(); closeQuickMenu();" class="w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-slate-200 hover:bg-hub-cardHover">
               <i class="fa-solid fa-weight-hanging text-rose-300 w-4"></i> 筋トレ種目を追加
             </button>
+            <button onclick="bmViewState.subTab='today'; navigateTab('bodymake'); closeQuickMenu();" class="w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-slate-200 hover:bg-hub-cardHover">
+              <i class="fa-solid fa-bolt text-cyan-400 w-4"></i> ボディメイク記録
+            </button>
+            <button onclick="bmViewState.subTab='diet'; navigateTab('bodymake'); closeQuickMenu();" class="w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-slate-200 hover:bg-hub-cardHover">
+              <i class="fa-solid fa-drumstick-bite text-emerald-400 w-4"></i> 自炊ゼロ食事を記録
+            </button>
             <button onclick="openFinanceModal(); closeQuickMenu();" class="w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-slate-200 hover:bg-hub-cardHover">
               <i class="fa-solid fa-coins text-amber-400 w-4"></i> 支出・収入を記録
             </button>
@@ -291,6 +305,10 @@
         <button onclick="navigateTab('health'); toggleMobileDrawer();" class="p-3 rounded-2xl bg-hub-card border border-hub-border flex flex-col items-center gap-1.5">
           <i class="fa-solid fa-heart-pulse text-rose-400 text-xl"></i>
           <span class="text-xs text-slate-200">健康・筋トレ</span>
+        </button>
+        <button onclick="navigateTab('bodymake'); toggleMobileDrawer();" class="p-3 rounded-2xl bg-hub-card border border-cyan-500/30 flex flex-col items-center gap-1.5">
+          <i class="fa-solid fa-bolt text-cyan-400 text-xl"></i>
+          <span class="text-xs text-slate-200 font-semibold">ボディメイク</span>
         </button>
         <button onclick="navigateTab('finance'); toggleMobileDrawer();" class="p-3 rounded-2xl bg-hub-card border border-hub-border flex flex-col items-center gap-1.5">
           <i class="fa-solid fa-wallet text-amber-400 text-xl"></i>
@@ -465,6 +483,10 @@
           bonusQuests: [],
           lastKnownLevel: 0,
           activeModes: []
+        },
+        bodyMakeup: {
+          days: {},
+          preferredPhase: null
         }
       };
     }
@@ -572,6 +594,21 @@
       if (!Array.isArray(r.bonusQuests)) r.bonusQuests = [];
       r.lastKnownLevel = Number(r.lastKnownLevel) || 0;
       if (!Array.isArray(r.activeModes)) r.activeModes = [];
+    }
+
+    function ensureBodyMakeupSchema() {
+      if (!appData.bodyMakeup || typeof appData.bodyMakeup !== 'object') {
+        appData.bodyMakeup = { days: {}, preferredPhase: null };
+      }
+      if (!appData.bodyMakeup.days || typeof appData.bodyMakeup.days !== 'object' || Array.isArray(appData.bodyMakeup.days)) {
+        appData.bodyMakeup.days = {};
+      }
+      if (appData.bodyMakeup.preferredPhase !== null && appData.bodyMakeup.preferredPhase !== undefined) {
+        const p = Number(appData.bodyMakeup.preferredPhase);
+        appData.bodyMakeup.preferredPhase = (p === 1 || p === 2 || p === 3) ? p : null;
+      } else {
+        appData.bodyMakeup.preferredPhase = null;
+      }
     }
 
     function needXpForLevel(lv) {
@@ -834,6 +871,12 @@
       const benchBwRatio = bwRef > 0 ? Math.round((benchBest / bwRef) * 100) / 100 : 0;
 
       const workoutDaysSet = new Set(allWorkoutLogs.map(w => w.date));
+      ensureBodyMakeupSchema();
+      Object.entries(appData.bodyMakeup.days || {}).forEach(([d, bd]) => {
+        if (d <= today && bd && bd.workoutSets && Object.values(bd.workoutSets).some(arr => Array.isArray(arr) && arr.some(Boolean))) {
+          workoutDaysSet.add(d);
+        }
+      });
       const recentWorkoutDays30 = [...workoutDaysSet].filter(d => last30Set.has(d)).length;
       const freqPts = Math.round((Math.min(12, recentWorkoutDays30) / 12) * 30);
       addBreakdown(strLog, '直近30日のトレーニング頻度', freqPts, `${recentWorkoutDays30}/12 日実施`);
@@ -1230,10 +1273,13 @@
       // 今日のデイリークエスト
       const tHealth = healthLogs[today] || {};
       const yHealth = healthLogs[yesterday] || {};
-      const hasMorningHealth = !!(tHealth.weight || tHealth.sleepHours || (yHealth.burnedCalories !== null && yHealth.burnedCalories !== undefined && yHealth.burnedCalories !== ''));
+      const tBm = (appData.bodyMakeup && appData.bodyMakeup.days && appData.bodyMakeup.days[today]) || {};
+      const bmWorkoutToday = !!(tBm.workoutSets && Object.values(tBm.workoutSets).some(arr => Array.isArray(arr) && arr.some(Boolean)));
+      const bmHabitToday = !!(tBm.habits && Object.values(tBm.habits).some(Boolean));
+      const hasMorningHealth = !!(tHealth.weight || tBm.weight || tHealth.sleepHours || (yHealth.burnedCalories !== null && yHealth.burnedCalories !== undefined && yHealth.burnedCalories !== ''));
       const hasTodayNutritionOrFinance = !!(tHealth.calories > 0 || tHealth.protein > 0 || financeItems.some(f => f.date === today));
-      const hasTodayWorkoutOrDiary = !!((Array.isArray(tHealth.workout) && tHealth.workout.length > 0) || (appData.diary || []).some(d => d.date === today));
-      const todayHabitSuccess = activeHabits.filter(h => h.logs && h.logs[today] && h.logs[today].status === 'success').length;
+      const hasTodayWorkoutOrDiary = !!((Array.isArray(tHealth.workout) && tHealth.workout.length > 0) || bmWorkoutToday || (appData.diary || []).some(d => d.date === today));
+      const todayHabitSuccess = activeHabits.filter(h => h.logs && h.logs[today] && h.logs[today].status === 'success').length + (bmHabitToday ? 1 : 0);
       const hasTodayGoalOrTask = !!((appData.goals && appData.goals.today && appData.goals.today.some(g => g.completed)) || completedTasks > 0);
 
       const dailyQuests = [
@@ -1368,6 +1414,7 @@
       }
       ensureFinanceSchema();
       ensureRpgSchema();
+      ensureBodyMakeupSchema();
 
       // 人生目標28個の初回自動登録チェック（既に保存済みのブラウザでも反映）
       if (!localStorage.getItem('lifehub_life_goals_seeded_v1')) {
@@ -1635,6 +1682,7 @@
           appData = { ...getEmptyData(), ...remoteData };
           ensureFinanceSchema();
           ensureRpgSchema();
+          ensureBodyMakeupSchema();
           checkRpgMilestones(true);
           localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
           updateGlobalBadges();
@@ -1780,6 +1828,11 @@
         const rpgState = computeLifeRpgState();
         rpgBadge.textContent = `Lv.${rpgState.level}`;
       }
+
+      const bmBadge = document.getElementById('badge-bm-days');
+      if (bmBadge) {
+        bmBadge.textContent = `あと${getBmDaysLeft()}日`;
+      }
     }
 
     function openGoogleCalendar() {
@@ -1829,6 +1882,7 @@
         case 'tasks': renderTasksView(container); break;
         case 'calendar': renderCalendarView(container); break;
         case 'health': renderHealthView(container); break;
+        case 'bodymake': renderBodyMakeView(container); break;
         case 'finance': renderFinanceView(container); break;
         case 'settings': renderSettingsView(container); break;
         default: renderHomeView(container);
@@ -2921,6 +2975,9 @@
               <button onclick="openHealthModal('date', '${yesterday}')" class="px-3.5 py-2.5 rounded-xl bg-hub-cardHover border border-hub-border hover:border-slate-400 text-white font-semibold text-xs flex items-center gap-1.5">
                 <i class="fa-solid fa-calendar-day text-cyan-400"></i> 日付指定
               </button>
+              <button onclick="navigateTab('bodymake')" class="px-3.5 py-2.5 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/30 border border-cyan-500/40 text-cyan-200 font-semibold text-xs flex items-center gap-1.5">
+                <i class="fa-solid fa-bolt text-cyan-300"></i> 3ヶ月ボディメイクへ
+              </button>
             </div>
           </div>
 
@@ -3121,6 +3178,980 @@
           }
         });
       }
+    }
+
+    // ==========================================
+    // 4.5. 3ヶ月ボディメイク (APRIL 1 PROJECT 統合)
+    // ==========================================
+    const BM_START_DATE = new Date(2027, 0, 1);
+    const BM_GOAL_DATE = new Date(2027, 3, 1);
+
+    const BM_FACE_HABITS = [
+      { id: 'water', title: '水分 2.0L 以上飲んだ', desc: 'こまめに飲んで顔のむくみを流す（上のボタンで自動達成）' },
+      { id: 'sodium', title: '塩分控えめ（ラーメン汁・菓子・濃い味回避）', desc: '自炊なしの最大の敵「塩分過多」をブロック' },
+      { id: 'potassium', title: 'カリウム摂取（バナナ・納豆・ブロッコリー等）', desc: '余分な塩分を排出してフェイスラインをシャープに' },
+      { id: 'sleep', title: '睡眠 7時間以上', desc: '寝不足によるむくみ＆筋肉分解を防ぐ' },
+      { id: 'posture', title: '姿勢・首ストレッチ（スマホ首リセット）', desc: '胸を開いて顎を引く。二重顎撃退に即効性あり' }
+    ];
+
+    const BM_QUICK_FOODS = [
+      { name: 'ホエイプロテイン 1杯', kcal: 120, protein: 24, cost: 90 },
+      { name: 'サラダチキン 1個', kcal: 115, protein: 24, cost: 210 },
+      { name: 'ゆで卵 1個', kcal: 75, protein: 6, cost: 40 },
+      { name: '納豆 1パック', kcal: 100, protein: 7, cost: 35 },
+      { name: '豆腐 1丁（300g）', kcal: 170, protein: 16, cost: 65 },
+      { name: 'パックご飯（200g）', kcal: 290, protein: 4, cost: 110 },
+      { name: 'おにぎり（鮭・梅・昆布）', kcal: 180, protein: 5, cost: 130 },
+      { name: 'バナナ 1本', kcal: 90, protein: 1, cost: 40 },
+      { name: 'サバ水煮缶 1缶', kcal: 280, protein: 26, cost: 180 },
+      { name: 'ノンオイルツナ缶 1缶', kcal: 55, protein: 13, cost: 100 },
+      { name: 'ギリシャヨーグルト', kcal: 90, protein: 10, cost: 150 },
+      { name: '冷凍ブロッコリー 100g', kcal: 35, protein: 4, cost: 60 }
+    ];
+
+    const BM_MODEL_MEAL_TEMPLATE = [
+      { name: '朝：ホエイプロテイン 1杯', kcal: 120, protein: 24, cost: 90 },
+      { name: '朝：バナナ 1本 + ゆで卵 1個', kcal: 165, protein: 7, cost: 80 },
+      { name: '昼：パックご飯（200g）', kcal: 290, protein: 4, cost: 110 },
+      { name: '昼：サラダチキン + 納豆', kcal: 215, protein: 31, cost: 245 },
+      { name: 'トレ後：ホエイプロテイン 1杯', kcal: 120, protein: 24, cost: 90 },
+      { name: '夜：パックご飯（150g）', kcal: 220, protein: 3, cost: 90 },
+      { name: '夜：サバ水煮缶 + 冷凍ブロッコリー', kcal: 315, protein: 30, cost: 240 },
+      { name: '就寝前：ホエイプロテイン 1杯', kcal: 120, protein: 24, cost: 90 }
+    ];
+
+    const BM_WORKOUT_PLANS = {
+      1: {
+        A: [
+          { id: 'm1_pushup', name: '腕立て伏せ', target: '限界-1回 × 3セット', sets: 3, tip: '胸を床ギリギリまで下ろし、ゆっくり効かせる' },
+          { id: 'm1_pike', name: 'パイクプッシュアップ（肩）', target: '10〜12回 × 3セット', sets: 3, tip: 'お尻を高く上げて頭を斜め前に下ろす' },
+          { id: 'm1_dips', name: 'チェアディップス（二の腕）', target: '12〜15回 × 3セット', sets: 3, tip: '椅子やベンチに手を置き肘を後ろに曲げる' },
+          { id: 'm1_crunch', name: 'クランチ（腹筋上部）', target: '15〜20回 × 3セット', sets: 3, tip: '息を吐きながらおへそを覗き込むように丸める' },
+          { id: 'm1_legraise', name: 'レッグレイズ（下腹部）', target: '12〜15回 × 3セット', sets: 3, tip: '腰が浮かない範囲で脚をゆっくり下ろす' }
+        ],
+        B: [
+          { id: 'm1_invrow', name: '斜め懸垂（背中）', target: '10〜15回 × 3セット', sets: 3, tip: '大学ジムの低いバーやスミスマシンを活用' },
+          { id: 'm1_negpull', name: 'ネガティブ懸垂', target: '5〜8回 × 3セット', sets: 3, tip: 'ジャンプして上がり、5秒かけてゆっくり降りる' },
+          { id: 'm1_backext', name: 'バックエクステンション', target: '15回 × 3セット', sets: 3, tip: '猫背改善＆背中のライン作り' },
+          { id: 'm1_plank', name: 'プランク', target: '60秒 × 3セット', sets: 3, tip: 'お尻を締め、腰が反らないように一直線' }
+        ],
+        C: [
+          { id: 'm1_bulgarian', name: 'ブルガリアンスクワット', target: '左右各12回 × 3セット', sets: 3, tip: '片足をベンチに乗せて深く沈む。自重でも最強' },
+          { id: 'm1_widesq', name: 'ワイドスクワット', target: '15〜20回 × 3セット', sets: 3, tip: 'つま先を外に向け、内ももとお尻に効かせる' },
+          { id: 'm1_hiplift', name: 'ヒップリフト', target: '20回 × 3セット', sets: 3, tip: 'お尻を上げ切った位置で1秒キープ' },
+          { id: 'm1_calf', name: 'カーフレイズ（ふくらはぎ）', target: '20回 × 3セット', sets: 3, tip: '段差を使ってかかとをしっかり上げ下げ' },
+          { id: 'm1_bicycle', name: 'バイシクルクランチ（腹斜筋）', target: '左右20回 × 3セット', sets: 3, tip: 'ひねりを意識してゆっくり丁寧に' }
+        ],
+        CARDIO: [
+          { id: 'm1_run', name: 'ジョギング（会話できるペース）', target: '20〜30分', sets: 1, tip: '飛ばしすぎると筋肉が落ちるので心地よいペースで' },
+          { id: 'm1_stretch', name: '胸開き＆首ストレッチ', target: '10分', sets: 1, tip: 'スマホ首をリセットしてフェイスライン改善' }
+        ],
+        REST: [
+          { id: 'm1_rest', name: '完全休養＆栄養リカバリー', target: '睡眠7h+・P140g', sets: 1, tip: '筋肉は休んでいる間に育つ。水とタンパク質だけは死守！' }
+        ]
+      },
+      2: {
+        A: [
+          { id: 'm2_chest', name: 'チェストプレスマシン', target: '10〜12回 × 4セット', sets: 4, tip: '1人でも安全！肩甲骨を寄せて胸で押し出す' },
+          { id: 'm2_side', name: 'ダンベルサイドレイズ（肩幅）', target: '15回 × 4セット', sets: 4, tip: '3〜5kgの軽いダンベルでOK。肩幅が劇的に変わる' },
+          { id: 'm2_dips', name: 'ディップス（バー or マシン）', target: '8〜12回 × 3セット', sets: 3, tip: '上体を少し前傾させると胸下部にも効く' },
+          { id: 'm2_cablecr', name: 'ケーブルクランチ（腹筋の厚み）', target: '15回 × 4セット', sets: 4, tip: '負荷をかけて腹筋のブロックを立体的にする' }
+        ],
+        B: [
+          { id: 'm2_lat', name: 'ラットプルダウン（逆三角形）', target: '10〜12回 × 4セット', sets: 4, tip: '胸を張り、肘を脇腹に引き寄せるイメージ' },
+          { id: 'm2_row', name: 'シーテッドロウ（背中の厚み）', target: '10〜12回 × 3セット', sets: 3, tip: '肩甲骨をしっかり寄せる。姿勢改善にも効果大' },
+          { id: 'm2_curl', name: 'ダンベルアームカール', target: '12回 × 3セット', sets: 3, tip: '反動を使わず肘を固定して力こぶを潰す' },
+          { id: 'm2_hang', name: 'ハンギングレッグレイズ', target: '12〜15回 × 3セット', sets: 3, tip: 'ぶら下がって膝を胸へ引き寄せる。下腹に強烈' }
+        ],
+        C: [
+          { id: 'm2_legpress', name: 'レッグプレスマシン', target: '12回 × 4セット', sets: 4, tip: '1人でも安全に高重量が扱える下半身の王道' },
+          { id: 'm2_bulgarian', name: 'ダンベル・ブルガリアンスクワット', target: '左右各10〜12回 × 3セット', sets: 3, tip: '両手に軽いダンベルを持って負荷アップ' },
+          { id: 'm2_legext', name: 'レッグエクステンション / カール', target: '12〜15回 × 3セット', sets: 3, tip: '前もも・裏ももをくっきりさせる' },
+          { id: 'm2_abroller', name: 'アブローラー（膝コロ）', target: '10〜15回 × 3セット', sets: 3, tip: '腰を反らさず、おへそを見ながら戻る' }
+        ],
+        CARDIO: [
+          { id: 'm2_incline', name: '傾斜ウォーキング or ランニング', target: '30分（傾斜8〜10%・時速4.5〜5km）', sets: 1, tip: '筋肉を守りながら体脂肪だけ燃やす最強の有酸素' },
+          { id: 'm2_stretch', name: '肩甲骨＆首ストレッチ', target: '10分', sets: 1, tip: '横顔のEラインと立ち姿を美しく整える' }
+        ],
+        REST: [
+          { id: 'm2_rest', name: '完全休養＆タンパク質確保', target: '睡眠7h+・P140g', sets: 1, tip: '翌日のトレに向けてしっかり回復！' }
+        ]
+      },
+      3: {
+        A: [
+          { id: 'm3_chest', name: 'チェストプレスマシン（重量維持）', target: '10〜12回 × 4セット', sets: 4, tip: '減量期は重量を落とさないことが筋肉死守の鍵' },
+          { id: 'm3_side', name: 'ダンベルサイドレイズ', target: '15〜20回 × 4セット', sets: 4, tip: 'パンプ感が出るまで丁寧に追い込む' },
+          { id: 'm3_dips', name: 'ディップス / インクラインプレス', target: '10〜12回 × 3セット', sets: 3, tip: '胸の輪郭をくっきり仕上げる' },
+          { id: 'm3_abs', name: 'ケーブルクランチ＋ハンギングレッグレイズ', target: '各15回 × 3セット', sets: 3, tip: '腹筋の溝を深く彫り上げる仕上げセット' }
+        ],
+        B: [
+          { id: 'm3_lat', name: 'ラットプルダウン（または懸垂）', target: '10〜12回 × 4セット', sets: 4, tip: '広背筋の広がりを最大化しウエストを細く見せる' },
+          { id: 'm3_row', name: 'シーテッドロウ', target: '10〜12回 × 3セット', sets: 3, tip: '背中の立体感と良い姿勢を固定' },
+          { id: 'm3_curl', name: 'ダンベルカール＆ハンマーカール', target: '12回 × 3セット', sets: 3, tip: '半袖・薄着で映える腕を作る' },
+          { id: 'm3_abroller', name: 'アブローラー', target: '15回 × 3セット', sets: 3, tip: '腹筋全体の引き締め' }
+        ],
+        C: [
+          { id: 'm3_legpress', name: 'レッグプレスマシン', target: '12回 × 4セット', sets: 4, tip: '大きな筋肉を動かして代謝を高く維持' },
+          { id: 'm3_bulgarian', name: 'ダンベル・ブルガリアンスクワット', target: '左右各12回 × 3セット', sets: 3, tip: 'お尻と太もものラインを引き締める' },
+          { id: 'm3_calf', name: 'カーフレイズ', target: '20回 × 3セット', sets: 3, tip: '足首〜ふくらはぎをシャープに' },
+          { id: 'm3_cardio_after', name: 'トレ後ウォーキング', target: '15〜20分', sets: 1, tip: '筋トレ直後は脂肪燃焼効率が最大化！' }
+        ],
+        CARDIO: [
+          { id: 'm3_incline', name: '傾斜ウォーキング or ランニング', target: '30〜35分', sets: 1, tip: '体脂肪の最後のひと押し！' },
+          { id: 'm3_face', name: '姿勢リセット＋顔周りストレッチ', target: '10分', sets: 1, tip: '4月1日に向けてフェイスラインを研ぎ澄ます' }
+        ],
+        REST: [
+          { id: 'm3_rest', name: '積極的休養（軽い散歩20分）', target: '睡眠7.5h・低塩分・水2.5L', sets: 1, tip: 'むくみを徹底排除してコンディションをピークへ' }
+        ]
+      }
+    };
+
+    const BM_DAY_OF_WEEK_SPLIT = { 0: 'REST', 1: 'A', 2: 'CARDIO', 3: 'B', 4: 'REST', 5: 'C', 6: 'A' };
+
+    let bmViewState = { activeDate: '', subTab: 'today', selectedRating: 0 };
+    let bmTimerSeconds = 90;
+    let bmTimerInterval = null;
+
+    function getBmDaysLeft() {
+      const now = new Date();
+      const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      return Math.max(0, Math.ceil((BM_GOAL_DATE - todayMidnight) / 86400000));
+    }
+
+    function getBmJourneyPct() {
+      const now = new Date();
+      const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const totalSpan = BM_GOAL_DATE - BM_START_DATE;
+      const elapsed = Math.max(0, Math.min(totalSpan, todayMidnight - BM_START_DATE));
+      return Math.round((elapsed / totalSpan) * 100);
+    }
+
+    function getBmDayData(dateStr) {
+      ensureBodyMakeupSchema();
+      if (!appData.bodyMakeup.days[dateStr]) {
+        const dow = parseLocalDate(dateStr).getDay();
+        appData.bodyMakeup.days[dateStr] = {
+          waterMl: 0,
+          habits: {},
+          workoutType: BM_DAY_OF_WEEK_SPLIT[dow] || 'A',
+          workoutSets: {},
+          meals: [],
+          weight: '',
+          waist: '',
+          faceRating: 0,
+          memo: ''
+        };
+      }
+      const d = appData.bodyMakeup.days[dateStr];
+      if (!d.habits || typeof d.habits !== 'object') d.habits = {};
+      if (!d.workoutSets || typeof d.workoutSets !== 'object') d.workoutSets = {};
+      if (!Array.isArray(d.meals)) d.meals = [];
+      return d;
+    }
+
+    function getBmPhaseForDate(dateStr) {
+      ensureBodyMakeupSchema();
+      if (appData.bodyMakeup.preferredPhase) return Number(appData.bodyMakeup.preferredPhase);
+      const d = parseLocalDate(dateStr);
+      const month = d.getMonth() + 1;
+      if (month === 2) return 2;
+      if (month >= 3 && d < BM_GOAL_DATE) return 3;
+      return 1;
+    }
+
+    function getBmKcalTarget(phase) {
+      return phase === 3 ? 1850 : 2000;
+    }
+
+    function getBmMealTotals(day) {
+      return (day.meals || []).reduce((acc, m) => ({
+        kcal: acc.kcal + (Number(m.kcal) || 0),
+        protein: acc.protein + (Number(m.protein) || 0),
+        cost: acc.cost + (Number(m.cost) || 0)
+      }), { kcal: 0, protein: 0, cost: 0 });
+    }
+
+    function calcBmStreak() {
+      ensureBodyMakeupSchema();
+      const now = new Date();
+      let cursor = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      let streak = 0;
+      for (let i = 0; i < 120; i++) {
+        const key = formatDateYMD(cursor);
+        const d = appData.bodyMakeup.days[key];
+        const hasAct = d && (
+          d.waterMl > 0 ||
+          Object.values(d.habits || {}).some(Boolean) ||
+          (Array.isArray(d.meals) && d.meals.length > 0) ||
+          Object.values(d.workoutSets || {}).some(arr => Array.isArray(arr) && arr.some(Boolean)) ||
+          d.weight
+        );
+        if (hasAct) {
+          streak++;
+          cursor.setDate(cursor.getDate() - 1);
+        } else if (i === 0) {
+          cursor.setDate(cursor.getDate() - 1);
+        } else {
+          break;
+        }
+      }
+      return streak;
+    }
+
+    function syncBmMealsToHealthLog(dateStr) {
+      const day = getBmDayData(dateStr);
+      const totals = getBmMealTotals(day);
+      if (!appData.healthLogs[dateStr]) appData.healthLogs[dateStr] = { workout: [] };
+      appData.healthLogs[dateStr].calories = totals.kcal;
+      appData.healthLogs[dateStr].protein = totals.protein;
+    }
+
+    function setBmSubTab(tab) {
+      bmViewState.subTab = tab;
+      renderCurrentView();
+    }
+
+    function setBmDate(dateStr) {
+      if (!dateStr) return;
+      bmViewState.activeDate = dateStr;
+      bmViewState.selectedRating = getBmDayData(dateStr).faceRating || 0;
+      renderCurrentView();
+    }
+
+    function shiftBmDate(deltaDays) {
+      const cur = bmViewState.activeDate || getTodayStr();
+      const d = parseLocalDate(cur);
+      d.setDate(d.getDate() + deltaDays);
+      setBmDate(formatDateYMD(d));
+    }
+
+    function setBmPhase(phaseVal) {
+      ensureBodyMakeupSchema();
+      const p = Number(phaseVal);
+      appData.bodyMakeup.preferredPhase = (p === 1 || p === 2 || p === 3) ? p : null;
+      saveAppData();
+      showRpgToast('フェーズ切替', `Month ${p} のメニューを表示中`, 'indigo');
+      renderCurrentView();
+    }
+
+    function addBmWater(delta) {
+      const dateStr = bmViewState.activeDate || getTodayStr();
+      const day = getBmDayData(dateStr);
+      day.waterMl = Math.max(0, (Number(day.waterMl) || 0) + Number(delta));
+      day.habits.water = day.waterMl >= 2000;
+      saveAppData();
+      renderCurrentView();
+    }
+
+    function toggleBmFaceHabit(habitId) {
+      const dateStr = bmViewState.activeDate || getTodayStr();
+      const day = getBmDayData(dateStr);
+      const next = !day.habits[habitId];
+      day.habits[habitId] = next;
+      if (habitId === 'water' && next && (Number(day.waterMl) || 0) < 2000) {
+        day.waterMl = 2000;
+      }
+      saveAppData();
+      renderCurrentView();
+    }
+
+    function setBmWorkoutType(wType) {
+      const dateStr = bmViewState.activeDate || getTodayStr();
+      const day = getBmDayData(dateStr);
+      day.workoutType = wType;
+      saveAppData();
+      renderCurrentView();
+    }
+
+    function toggleBmWorkoutSet(exId, idx, totalSets) {
+      const dateStr = bmViewState.activeDate || getTodayStr();
+      const day = getBmDayData(dateStr);
+      const count = Number(totalSets) || 1;
+      if (!Array.isArray(day.workoutSets[exId]) || day.workoutSets[exId].length !== count) {
+        const old = Array.isArray(day.workoutSets[exId]) ? day.workoutSets[exId] : [];
+        day.workoutSets[exId] = Array.from({ length: count }, (_, i) => !!old[i]);
+      }
+      day.workoutSets[exId][Number(idx)] = !day.workoutSets[exId][Number(idx)];
+      saveAppData();
+      renderCurrentView();
+    }
+
+    function addBmQuickFood(idx) {
+      const food = BM_QUICK_FOODS[Number(idx)];
+      if (!food) return;
+      const dateStr = bmViewState.activeDate || getTodayStr();
+      const day = getBmDayData(dateStr);
+      day.meals.push({ ...food });
+      syncBmMealsToHealthLog(dateStr);
+      saveAppData();
+      showRpgToast('食事を追加', `${food.name} (P${food.protein}g / ${food.kcal}kcal)`, 'emerald');
+      renderCurrentView();
+    }
+
+    function addBmCustomFood() {
+      const name = (document.getElementById('bm-food-name')?.value || '').trim();
+      const kcal = Number(document.getElementById('bm-food-kcal')?.value || 0);
+      const protein = Number(document.getElementById('bm-food-protein')?.value || 0);
+      const cost = Number(document.getElementById('bm-food-cost')?.value || 0);
+      if (!name) return alert('食品名を入力してください');
+      const dateStr = bmViewState.activeDate || getTodayStr();
+      const day = getBmDayData(dateStr);
+      day.meals.push({ name, kcal, protein, cost });
+      syncBmMealsToHealthLog(dateStr);
+      saveAppData();
+      showRpgToast('食事を追加', `${name} (P${protein}g / ${kcal}kcal)`, 'emerald');
+      renderCurrentView();
+    }
+
+    function deleteBmMeal(idx) {
+      const dateStr = bmViewState.activeDate || getTodayStr();
+      const day = getBmDayData(dateStr);
+      day.meals.splice(Number(idx), 1);
+      syncBmMealsToHealthLog(dateStr);
+      saveAppData();
+      renderCurrentView();
+    }
+
+    function loadBmModelTemplate() {
+      const dateStr = bmViewState.activeDate || getTodayStr();
+      const day = getBmDayData(dateStr);
+      day.meals.push(...BM_MODEL_MEAL_TEMPLATE.map(m => ({ ...m })));
+      syncBmMealsToHealthLog(dateStr);
+      saveAppData();
+      showRpgToast('モデルメニュー入力', '自炊ゼロ1日モデルを追加（P147g / 約¥1,035）', 'emerald');
+      renderCurrentView();
+    }
+
+    function recordBmDietCostToFinance(dateStr) {
+      ensureFinanceSchema();
+      const day = getBmDayData(dateStr);
+      const totals = getBmMealTotals(day);
+      if (totals.cost <= 0) return alert('転記する食費がありません（¥0）');
+      if (!confirm(`${dateStr} の食事代 ¥${totals.cost.toLocaleString()} を家計簿（支出・食費）に記録しますか？`)) return;
+      appData.finance.unshift({
+        id: 'f_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        type: 'expense',
+        amount: Math.round(totals.cost),
+        category: appData.financeConfig.expenseCategories.includes('食費') ? '食費' : appData.financeConfig.expenseCategories[0],
+        paymentMethod: appData.financeConfig.paymentMethods[0] || 'その他',
+        date: dateStr,
+        memo: `ボディメイク食事 (${day.meals.length}品 / P${totals.protein}g)`
+      });
+      saveAppData();
+      showRpgToast('家計簿へ転記', `食費 ¥${Math.round(totals.cost).toLocaleString()} を記録しました`, 'amber');
+    }
+
+    function selectBmFaceRating(rate) {
+      bmViewState.selectedRating = Number(rate) || 0;
+      document.querySelectorAll('[data-bm-rate]').forEach(btn => {
+        const active = Number(btn.dataset.bmRate) === bmViewState.selectedRating;
+        btn.className = active
+          ? 'py-2 px-1 rounded-xl border text-[11px] font-bold bg-cyan-500/25 border-cyan-400 text-white'
+          : 'py-2 px-1 rounded-xl border text-[11px] font-bold bg-hub-sidebar border-hub-border text-slate-400 hover:text-white';
+      });
+    }
+
+    function saveBmMetrics() {
+      const dateStr = bmViewState.activeDate || getTodayStr();
+      const day = getBmDayData(dateStr);
+      const wVal = (document.getElementById('bm-input-weight')?.value || '').trim();
+      const waistVal = (document.getElementById('bm-input-waist')?.value || '').trim();
+      const memoVal = (document.getElementById('bm-input-memo')?.value || '').trim();
+      day.weight = wVal;
+      day.waist = waistVal;
+      day.faceRating = bmViewState.selectedRating || 0;
+      day.memo = memoVal;
+      if (wVal !== '') {
+        if (!appData.healthLogs[dateStr]) appData.healthLogs[dateStr] = { workout: [] };
+        appData.healthLogs[dateStr].weight = parseFloat(wVal) || null;
+      }
+      saveAppData();
+      showRpgToast('ボディメイク記録を保存', `${dateStr} の体調・体重ログを更新しました`, 'emerald');
+      renderCurrentView();
+    }
+
+    function importApril1Json(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          if (!parsed || typeof parsed !== 'object' || !parsed.days) {
+            return alert('APRIL 1 PROJECT のJSON形式ではありません');
+          }
+          if (!confirm(`旧アプリの記録（${Object.keys(parsed.days).length}日分）をボディメイクデータへ取り込みますか？`)) return;
+          ensureBodyMakeupSchema();
+          appData.bodyMakeup.days = { ...appData.bodyMakeup.days, ...parsed.days };
+          if (parsed.preferredPhase) appData.bodyMakeup.preferredPhase = Number(parsed.preferredPhase) || null;
+          Object.keys(parsed.days).forEach(d => {
+            const pd = parsed.days[d];
+            if (!pd) return;
+            if (!appData.healthLogs[d]) appData.healthLogs[d] = { workout: [] };
+            if (pd.weight && !appData.healthLogs[d].weight) appData.healthLogs[d].weight = parseFloat(pd.weight) || null;
+            if (Array.isArray(pd.meals) && pd.meals.length > 0 && !appData.healthLogs[d].calories) {
+              const t = getBmMealTotals(pd);
+              appData.healthLogs[d].calories = t.kcal;
+              appData.healthLogs[d].protein = t.protein;
+            }
+          });
+          saveAppData();
+          showRpgToast('データ取り込み完了', `${Object.keys(parsed.days).length}日分の記録を統合しました`, 'emerald');
+          renderCurrentView();
+        } catch (e) {
+          alert('JSONの読み込みに失敗しました');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    // 休憩タイマー
+    function updateBmTimerDisplay() {
+      const el = document.getElementById('bm-timer-display');
+      if (el) {
+        const m = String(Math.floor(bmTimerSeconds / 60)).padStart(2, '0');
+        const s = String(bmTimerSeconds % 60).padStart(2, '0');
+        el.textContent = `${m}:${s}`;
+      }
+      const btn = document.getElementById('bm-timer-toggle-btn');
+      if (btn) btn.textContent = bmTimerInterval ? '一時停止' : 'スタート';
+    }
+
+    function playBmBeep() {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = 880;
+        gain.gain.value = 0.12;
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.25);
+      } catch (e) {}
+    }
+
+    function setBmTimerPreset(sec) {
+      if (bmTimerInterval) {
+        clearInterval(bmTimerInterval);
+        bmTimerInterval = null;
+      }
+      bmTimerSeconds = Number(sec) || 90;
+      updateBmTimerDisplay();
+    }
+
+    function toggleBmTimer() {
+      if (bmTimerInterval) {
+        clearInterval(bmTimerInterval);
+        bmTimerInterval = null;
+        updateBmTimerDisplay();
+        return;
+      }
+      bmTimerInterval = setInterval(() => {
+        if (bmTimerSeconds > 0) {
+          bmTimerSeconds--;
+          updateBmTimerDisplay();
+        } else {
+          clearInterval(bmTimerInterval);
+          bmTimerInterval = null;
+          playBmBeep();
+          updateBmTimerDisplay();
+          showRpgToast('インターバル終了！', '次のセットへ行きましょう！', 'amber');
+        }
+      }, 1000);
+      updateBmTimerDisplay();
+    }
+
+    function resetBmTimer() {
+      setBmTimerPreset(90);
+    }
+
+    function renderBmWeightChartSvg(weightEntries) {
+      if (weightEntries.length === 0) {
+        return `<div class="py-12 text-center text-xs text-slate-400">体重を記録するとここに推移グラフが表示されます（目標：62.5〜64.0kg）</div>`;
+      }
+      const w = 520, h = 190, padL = 42, padR = 16, padT = 16, padB = 28;
+      const weights = weightEntries.map(e => Number(e.weight));
+      const minW = Math.min(61.5, Math.floor(Math.min(...weights) - 1));
+      const maxW = Math.max(67.0, Math.ceil(Math.max(...weights) + 1));
+      const xScale = (i) => weightEntries.length === 1 ? padL + (w - padL - padR) / 2 : padL + (i / (weightEntries.length - 1)) * (w - padL - padR);
+      const yScale = (val) => padT + ((maxW - val) / (maxW - minW)) * (h - padT - padB);
+      const targetYTop = yScale(64.0);
+      const targetYBot = yScale(62.5);
+      const points = weightEntries.map((e, i) => `${xScale(i)},${yScale(Number(e.weight))}`).join(' ');
+      const circles = weightEntries.map((e, i) => `<circle cx="${xScale(i)}" cy="${yScale(Number(e.weight))}" r="4.5" fill="#10b981"><title>${e.date}: ${e.weight}kg</title></circle>`).join('');
+      const gridLines = [maxW, Math.round(((maxW + minW) / 2) * 10) / 10, minW].map(v => {
+        const y = yScale(v);
+        return `<line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="rgba(255,255,255,0.08)" /><text x="${padL - 8}" y="${y + 4}" text-anchor="end" fill="#94a3b8" font-size="11">${v}</text>`;
+      }).join('');
+      const firstDate = weightEntries[0].date.slice(5);
+      const lastDate = weightEntries[weightEntries.length - 1].date.slice(5);
+      return `
+        <svg viewBox="0 0 ${w} ${h}" class="w-full h-48">
+          <rect x="${padL}" y="${targetYTop}" width="${w - padL - padR}" height="${Math.max(2, targetYBot - targetYTop)}" fill="rgba(6, 182, 212, 0.16)" />
+          ${gridLines}
+          ${weightEntries.length > 1 ? `<polyline fill="none" stroke="#10b981" stroke-width="2.5" points="${points}" />` : ''}
+          ${circles}
+          <text x="${padL}" y="${h - 6}" fill="#94a3b8" font-size="11">${firstDate}</text>
+          ${weightEntries.length > 1 ? `<text x="${w - padR}" y="${h - 6}" text-anchor="end" fill="#94a3b8" font-size="11">${lastDate}</text>` : ''}
+        </svg>
+      `;
+    }
+
+    function renderBodyMakeView(container) {
+      ensureBodyMakeupSchema();
+      if (!bmViewState.activeDate) bmViewState.activeDate = getTodayStr();
+      const activeDate = bmViewState.activeDate;
+      const day = getBmDayData(activeDate);
+      const phase = getBmPhaseForDate(activeDate);
+      const kcalTarget = getBmKcalTarget(phase);
+      const daysLeft = getBmDaysLeft();
+      const journeyPct = getBmJourneyPct();
+      const streak = calcBmStreak();
+      const totals = getBmMealTotals(day);
+      const phaseTitles = {
+        1: 'Month 1（1月）：自重ベース構築＆むくみ撃退期',
+        2: 'Month 2（2月）：筋肥大ブースト期（自重＋安全マシン）',
+        3: 'Month 3（3月）：絞り込み＆4月1日ピーク仕上げ期'
+      };
+
+      const waterMl = Number(day.waterMl) || 0;
+      const waterPct = Math.min(100, Math.round((waterMl / 2000) * 100));
+      day.habits.water = waterMl >= 2000;
+      const habitDoneCount = BM_FACE_HABITS.filter(h => !!day.habits[h.id]).length;
+
+      const exercises = (BM_WORKOUT_PLANS[phase] && BM_WORKOUT_PLANS[phase][day.workoutType]) || [];
+      let totalSets = 0, doneSets = 0;
+      exercises.forEach(ex => {
+        totalSets += ex.sets;
+        const arr = Array.isArray(day.workoutSets[ex.id]) ? day.workoutSets[ex.id] : [];
+        doneSets += arr.slice(0, ex.sets).filter(Boolean).length;
+      });
+      const workoutPct = totalSets > 0 ? Math.round((doneSets / totalSets) * 100) : 0;
+
+      const dow = parseLocalDate(activeDate).getDay();
+      const recommended = BM_DAY_OF_WEEK_SPLIT[dow] || 'A';
+      const isRec = day.workoutType === recommended;
+
+      const tabBtnCls = (active) => active
+        ? 'flex-1 min-w-[110px] py-2.5 px-3 rounded-xl bg-gradient-to-r from-cyan-500/25 to-emerald-500/20 border border-cyan-400/50 text-white font-bold text-xs transition-all'
+        : 'flex-1 min-w-[110px] py-2.5 px-3 rounded-xl bg-hub-card border border-hub-border text-slate-400 hover:text-white font-semibold text-xs transition-all';
+
+      let panelHtml = '';
+      if (bmViewState.subTab === 'today') {
+        panelHtml = `
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="bg-hub-card border border-hub-border rounded-2xl p-4">
+              <div class="text-xs text-slate-400">顔シュッと習慣</div>
+              <div class="text-2xl font-extrabold text-white mt-1">${habitDoneCount} <span class="text-xs text-slate-400 font-normal">/ ${BM_FACE_HABITS.length}</span></div>
+              <div class="w-full bg-slate-800 rounded-full h-1.5 mt-2 overflow-hidden"><div class="bg-cyan-400 h-1.5 rounded-full" style="width:${Math.round((habitDoneCount / BM_FACE_HABITS.length) * 100)}%"></div></div>
+            </div>
+            <div class="bg-hub-card border border-hub-border rounded-2xl p-4">
+              <div class="text-xs text-slate-400">タンパク質</div>
+              <div class="text-2xl font-extrabold text-emerald-400 mt-1">${totals.protein} <span class="text-xs text-slate-400 font-normal">/ 140g</span></div>
+              <div class="w-full bg-slate-800 rounded-full h-1.5 mt-2 overflow-hidden"><div class="bg-emerald-400 h-1.5 rounded-full" style="width:${Math.min(100, Math.round((totals.protein / 140) * 100))}%"></div></div>
+            </div>
+            <div class="bg-hub-card border border-hub-border rounded-2xl p-4">
+              <div class="text-xs text-slate-400">摂取カロリー</div>
+              <div class="text-2xl font-extrabold text-amber-400 mt-1">${totals.kcal} <span class="text-xs text-slate-400 font-normal">/ ${kcalTarget}</span></div>
+              <div class="w-full bg-slate-800 rounded-full h-1.5 mt-2 overflow-hidden"><div class="bg-amber-400 h-1.5 rounded-full" style="width:${Math.min(100, Math.round((totals.kcal / kcalTarget) * 100))}%"></div></div>
+            </div>
+            <div class="bg-hub-card border border-hub-border rounded-2xl p-4">
+              <div class="text-xs text-slate-400">今日のトレ完了</div>
+              <div class="text-2xl font-extrabold text-purple-300 mt-1">${workoutPct}%</div>
+              <div class="w-full bg-slate-800 rounded-full h-1.5 mt-2 overflow-hidden"><div class="bg-purple-400 h-1.5 rounded-full" style="width:${workoutPct}%"></div></div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div class="lg:col-span-5 bg-hub-card border border-hub-border rounded-2xl p-5 space-y-4">
+              <div>
+                <span class="px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 text-[10px] font-bold">最優先</span>
+                <h3 class="font-bold text-white text-base mt-1">顔シュッと＆むくみ撃退チェック</h3>
+              </div>
+              <div class="p-3.5 rounded-xl bg-hub-sidebar border border-hub-border space-y-2.5">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="text-slate-200 font-semibold">💧 水分摂取（目標 2,000ml）</span>
+                  <strong class="text-cyan-300">${waterMl} ml</strong>
+                </div>
+                <div class="w-full bg-slate-800 rounded-full h-2 overflow-hidden"><div class="bg-cyan-400 h-2 rounded-full transition-all" style="width:${waterPct}%"></div></div>
+                <div class="flex gap-2">
+                  <button onclick="addBmWater(250)" class="px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-200 text-xs font-bold">+250ml</button>
+                  <button onclick="addBmWater(500)" class="px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-200 text-xs font-bold">+500ml</button>
+                  <button onclick="addBmWater(-250)" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-hub-border text-slate-400 text-xs font-bold">-250ml</button>
+                </div>
+              </div>
+              <div class="space-y-2">
+                ${BM_FACE_HABITS.map(h => {
+                  const checked = !!day.habits[h.id];
+                  return `
+                    <button type="button" data-habit="${h.id}" onclick="toggleBmFaceHabit(this.dataset.habit)" class="w-full text-left flex items-start gap-3 p-3 rounded-xl border transition-all ${checked ? 'bg-emerald-500/10 border-emerald-500/40' : 'bg-hub-sidebar border-hub-border hover:border-slate-500'}">
+                      <div class="w-5 h-5 mt-0.5 rounded-md flex items-center justify-center shrink-0 ${checked ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 border border-slate-600'}">
+                        ${checked ? '<i class="fa-solid fa-check text-[10px]"></i>' : ''}
+                      </div>
+                      <div class="min-w-0">
+                        <div class="text-xs font-bold ${checked ? 'text-emerald-200 line-through' : 'text-white'}">${escapeHtml(h.title)}</div>
+                        <div class="text-[11px] text-slate-400 mt-0.5">${escapeHtml(h.desc)}</div>
+                      </div>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+
+            <div class="lg:col-span-7 bg-hub-card border border-hub-border rounded-2xl p-5 space-y-4">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <span class="px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 text-[10px] font-bold">${isRec ? '今日の推奨メニュー' : 'カスタム選択中'}</span>
+                  <h3 class="font-bold text-white text-base mt-1">筋トレ＆有酸素メニュー</h3>
+                </div>
+                <select onchange="setBmWorkoutType(this.value)" class="px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-xs text-slate-100">
+                  <option value="A" ${day.workoutType === 'A' ? 'selected' : ''}>Day A：上半身（押す）＋腹筋</option>
+                  <option value="B" ${day.workoutType === 'B' ? 'selected' : ''}>Day B：上半身（引く）＋腹筋</option>
+                  <option value="C" ${day.workoutType === 'C' ? 'selected' : ''}>Day C：下半身＋腹筋</option>
+                  <option value="CARDIO" ${day.workoutType === 'CARDIO' ? 'selected' : ''}>有酸素＋姿勢リセット</option>
+                  <option value="REST" ${day.workoutType === 'REST' ? 'selected' : ''}>完全休養（リカバリー）</option>
+                </select>
+              </div>
+
+              <div class="p-3 rounded-xl bg-hub-sidebar border border-hub-border flex flex-wrap items-center justify-between gap-2">
+                <div id="bm-timer-display" class="text-2xl font-black text-cyan-300 tabular-nums min-w-[72px]">01:30</div>
+                <div class="flex gap-1.5">
+                  <button onclick="setBmTimerPreset(60)" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-200 text-[11px] font-bold">60秒</button>
+                  <button onclick="setBmTimerPreset(90)" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-200 text-[11px] font-bold">90秒</button>
+                  <button onclick="setBmTimerPreset(120)" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-200 text-[11px] font-bold">120秒</button>
+                </div>
+                <div class="flex gap-1.5">
+                  <button id="bm-timer-toggle-btn" onclick="toggleBmTimer()" class="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold">スタート</button>
+                  <button onclick="resetBmTimer()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold">リセット</button>
+                </div>
+              </div>
+
+              <div class="space-y-2.5">
+                ${exercises.map(ex => {
+                  const arr = Array.isArray(day.workoutSets[ex.id]) ? day.workoutSets[ex.id] : [];
+                  const doneCount = arr.slice(0, ex.sets).filter(Boolean).length;
+                  const allDone = doneCount === ex.sets;
+                  return `
+                    <div class="p-3.5 rounded-xl border transition-all ${allDone ? 'bg-emerald-500/10 border-emerald-500/40' : 'bg-hub-sidebar border-hub-border'}">
+                      <div class="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div class="font-bold text-white text-sm">${escapeHtml(ex.name)}</div>
+                          <div class="text-[11px] text-slate-400 mt-0.5">💡 ${escapeHtml(ex.tip)}</div>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                          <span class="text-[11px] font-bold text-cyan-300">${escapeHtml(ex.target)}</span>
+                          <button type="button" data-ex-name="${escapeHtml(ex.name)}" data-date="${activeDate}" onclick="openWorkoutAddModal(this.dataset.date, this.dataset.exName)" class="px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/30 text-rose-200 text-[10px] font-bold" title="重量記録へ追加">
+                            <i class="fa-solid fa-weight-hanging mr-1"></i>重量記録
+                          </button>
+                        </div>
+                      </div>
+                      <div class="flex flex-wrap gap-1.5 mt-2.5">
+                        ${Array.from({ length: ex.sets }, (_, i) => {
+                          const checked = !!arr[i];
+                          const lbl = ex.sets === 1 ? '完了チェック' : `Set ${i + 1}`;
+                          return `<button type="button" data-ex="${ex.id}" data-idx="${i}" data-total="${ex.sets}" onclick="toggleBmWorkoutSet(this.dataset.ex, this.dataset.idx, this.dataset.total)" class="px-3 py-1 rounded-lg border text-xs font-bold transition-all ${checked ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-900/60 border-hub-border text-slate-300 hover:border-slate-500'}">${checked ? '✓ ' : ''}${lbl}</button>`;
+                        }).join('')}
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (bmViewState.subTab === 'diet') {
+        panelHtml = `
+          <div class="bg-hub-card border border-hub-border rounded-2xl p-5 space-y-5">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <span class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">自炊ゼロ・低コスト</span>
+                <h3 class="font-bold text-white text-base mt-1">今日の栄養バランス（目標：P 140g / ${kcalTarget.toLocaleString()} kcal）</h3>
+                <p class="text-[11px] text-slate-400 mt-0.5">追加した食事のカロリー・タンパク質は「健康・筋トレ」ページにも自動同期されます。</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <div class="px-3 py-2 rounded-xl bg-hub-sidebar border border-hub-border text-xs text-slate-300">食費目安: <strong class="text-amber-300">¥${totals.cost.toLocaleString()}</strong></div>
+                <button onclick="recordBmDietCostToFinance('${activeDate}')" class="px-3 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 text-xs font-bold flex items-center gap-1.5">
+                  <i class="fa-solid fa-wallet"></i> 家計簿へ転記
+                </button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div class="space-y-1.5">
+                <div class="flex justify-between text-xs"><span class="text-slate-300">タンパク質 (P)</span><strong class="text-emerald-400">${totals.protein} / 140 g</strong></div>
+                <div class="w-full bg-slate-800 rounded-full h-2.5 overflow-hidden"><div class="bg-emerald-400 h-2.5 rounded-full" style="width:${Math.min(100, Math.round((totals.protein / 140) * 100))}%"></div></div>
+              </div>
+              <div class="space-y-1.5">
+                <div class="flex justify-between text-xs"><span class="text-slate-300">カロリー</span><strong class="text-amber-400">${totals.kcal} / ${kcalTarget.toLocaleString()} kcal</strong></div>
+                <div class="w-full bg-slate-800 rounded-full h-2.5 overflow-hidden"><div class="bg-amber-400 h-2.5 rounded-full" style="width:${Math.min(100, Math.round((totals.kcal / kcalTarget) * 100))}%"></div></div>
+              </div>
+            </div>
+
+            <div>
+              <h4 class="text-xs font-bold text-slate-300 mb-2.5">ワンタップ追加（開けるだけ・混ぜるだけスタメン）</h4>
+              <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+                ${BM_QUICK_FOODS.map((f, idx) => `
+                  <button type="button" onclick="addBmQuickFood(${idx})" class="text-left p-3 rounded-xl bg-hub-sidebar border border-hub-border hover:border-emerald-400/60 transition-all">
+                    <div class="text-xs font-bold text-white">+ ${escapeHtml(f.name)}</div>
+                    <div class="text-[10px] text-slate-400 mt-1">P ${f.protein}g ・ ${f.kcal}kcal ・ ¥${f.cost}</div>
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+
+            <div class="p-3.5 rounded-xl bg-hub-sidebar border border-hub-border grid grid-cols-2 sm:grid-cols-12 gap-2 text-xs">
+              <input type="text" id="bm-food-name" placeholder="その他（例：鮭弁当、プロテインバー）" class="col-span-2 sm:col-span-5 px-3 py-2 bg-slate-900 border border-hub-border rounded-xl text-slate-100">
+              <input type="number" inputmode="numeric" id="bm-food-kcal" placeholder="kcal" min="0" class="sm:col-span-2 px-3 py-2 bg-slate-900 border border-hub-border rounded-xl text-slate-100">
+              <input type="number" inputmode="numeric" id="bm-food-protein" placeholder="P(g)" min="0" class="sm:col-span-2 px-3 py-2 bg-slate-900 border border-hub-border rounded-xl text-slate-100">
+              <input type="number" inputmode="numeric" id="bm-food-cost" placeholder="¥" min="0" class="sm:col-span-2 px-3 py-2 bg-slate-900 border border-hub-border rounded-xl text-slate-100">
+              <button onclick="addBmCustomFood()" class="sm:col-span-1 px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold">追加</button>
+            </div>
+
+            <div class="space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h4 class="text-xs font-bold text-slate-300">今日食べたものリスト (${day.meals.length}品)</h4>
+                <button onclick="loadBmModelTemplate()" class="px-3 py-1.5 rounded-xl bg-hub-sidebar border border-hub-border hover:border-slate-500 text-xs text-cyan-300 font-semibold">モデル1日メニューを参考入力</button>
+              </div>
+              ${day.meals.length === 0 ? `
+                <div class="p-6 text-center rounded-xl bg-hub-sidebar border border-hub-border text-xs text-slate-400">まだ食事が記録されていません。上のボタンからワンタップで追加できます。</div>
+              ` : `
+                <div class="space-y-1.5">
+                  ${day.meals.map((m, idx) => `
+                    <div class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-hub-sidebar border border-hub-border text-xs">
+                      <div class="min-w-0">
+                        <strong class="text-white">${escapeHtml(m.name)}</strong>
+                        <span class="text-slate-400 ml-2">P ${m.protein}g / ${m.kcal} kcal / ¥${m.cost}</span>
+                      </div>
+                      <button onclick="deleteBmMeal(${idx})" class="text-slate-500 hover:text-rose-400 p-1" title="削除"><i class="fa-solid fa-xmark"></i></button>
+                    </div>
+                  `).join('')}
+                </div>
+              `}
+            </div>
+          </div>
+        `;
+      } else if (bmViewState.subTab === 'progress') {
+        const curWeight = day.weight !== '' && day.weight !== undefined ? day.weight : ((appData.healthLogs[activeDate] && appData.healthLogs[activeDate].weight) || '');
+        const curRate = bmViewState.selectedRating || day.faceRating || 0;
+        bmViewState.selectedRating = curRate;
+
+        const allDatesSet = new Set([
+          ...Object.keys(appData.bodyMakeup.days || {}),
+          ...Object.keys(appData.healthLogs || {})
+        ]);
+        const mergedEntries = [...allDatesSet].map(d => {
+          const bd = appData.bodyMakeup.days[d] || {};
+          const hl = appData.healthLogs[d] || {};
+          const mealTot = Array.isArray(bd.meals) && bd.meals.length > 0 ? getBmMealTotals(bd) : { kcal: Number(hl.calories) || 0, protein: Number(hl.protein) || 0 };
+          const w = (bd.weight !== '' && bd.weight !== undefined && bd.weight !== null) ? bd.weight : (hl.weight || '');
+          return { date: d, weight: w, waist: bd.waist || '', faceRating: bd.faceRating || 0, protein: mealTot.protein, kcal: mealTot.kcal, memo: bd.memo || '' };
+        }).filter(e => e.weight || e.waist || e.faceRating || e.memo || e.kcal > 0).sort((a, b) => a.date.localeCompare(b.date));
+
+        const weightEntries = mergedEntries.filter(e => Number(e.weight) > 0);
+        const rateLabels = ['1 むくみ', '2 普通', '3 ちょい良', '4 スッキリ', '5 最高！'];
+
+        panelHtml = `
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div class="lg:col-span-5 bg-hub-card border border-hub-border rounded-2xl p-5 space-y-4">
+              <div>
+                <span class="px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 text-[10px] font-bold">デイリー記録</span>
+                <h3 class="font-bold text-white text-base mt-1">体重・顔スッキリ度ログ (${activeDate})</h3>
+                <p class="text-[11px] text-slate-400 mt-0.5">体重は「健康・筋トレ」の記録と双方向で共有されます。</p>
+              </div>
+              <div class="space-y-3 text-xs">
+                <div class="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label class="block text-slate-400 mb-1">体重 (kg)</label>
+                    <input type="number" inputmode="decimal" step="0.1" id="bm-input-weight" value="${escapeHtml(curWeight)}" placeholder="例: 65.5" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100">
+                  </div>
+                  <div>
+                    <label class="block text-slate-400 mb-1">ウエスト (cm・任意)</label>
+                    <input type="number" inputmode="decimal" step="0.1" id="bm-input-waist" value="${escapeHtml(day.waist || '')}" placeholder="例: 76.0" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100">
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-slate-400 mb-1.5">顔のシュッと感（主観 1〜5）</label>
+                  <div class="grid grid-cols-5 gap-1.5">
+                    ${rateLabels.map((lbl, i) => {
+                      const val = i + 1;
+                      const active = curRate === val;
+                      return `<button type="button" data-bm-rate="${val}" onclick="selectBmFaceRating(${val})" class="py-2 px-1 rounded-xl border text-[11px] font-bold ${active ? 'bg-cyan-500/25 border-cyan-400 text-white' : 'bg-hub-sidebar border-hub-border text-slate-400 hover:text-white'}">${lbl}</button>`;
+                    }).join('')}
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-slate-400 mb-1">ひとことメモ</label>
+                  <input type="text" id="bm-input-memo" value="${escapeHtml(day.memo || '')}" placeholder="例：朝のむくみが減った、腕立て15回できた" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100">
+                </div>
+                <button onclick="saveBmMetrics()" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 text-slate-950 font-extrabold text-xs">この日の記録を保存</button>
+              </div>
+            </div>
+
+            <div class="lg:col-span-7 bg-hub-card border border-hub-border rounded-2xl p-5 space-y-3">
+              <div>
+                <span class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">トレンド</span>
+                <h3 class="font-bold text-white text-base mt-1">体重推移（目標ゾーン：62.5〜64.0kg）</h3>
+              </div>
+              <div class="p-3 rounded-xl bg-hub-sidebar border border-hub-border">${renderBmWeightChartSvg(weightEntries)}</div>
+              <div class="flex flex-wrap gap-4 text-[11px] text-slate-400">
+                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>記録体重</span>
+                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-cyan-400/50"></span>4月1日 目標ゾーン (62.5〜64.0kg)</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="bg-hub-card border border-hub-border rounded-2xl p-5 space-y-3">
+            <h3 class="font-bold text-white text-base">過去の記録一覧（最新30件）</h3>
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs text-left">
+                <thead>
+                  <tr class="text-slate-400 border-b border-hub-border">
+                    <th class="py-2 pr-3">日付</th>
+                    <th class="py-2 px-3">体重</th>
+                    <th class="py-2 px-3">ウエスト</th>
+                    <th class="py-2 px-3">顔スッキリ</th>
+                    <th class="py-2 px-3">P</th>
+                    <th class="py-2 px-3">Cal</th>
+                    <th class="py-2 pl-3">メモ</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-hub-border/50">
+                  ${mergedEntries.length === 0 ? `<tr><td colspan="7" class="py-6 text-center text-slate-400">まだ記録がありません。まずは今日の体重を入力してみましょう！</td></tr>` : [...mergedEntries].reverse().slice(0, 30).map(e => `
+                    <tr class="hover:bg-hub-sidebar/50">
+                      <td class="py-2 pr-3 text-white whitespace-nowrap">${e.date}</td>
+                      <td class="py-2 px-3 font-bold text-white">${e.weight ? `${e.weight} kg` : '-'}</td>
+                      <td class="py-2 px-3 text-slate-300">${e.waist ? `${e.waist} cm` : '-'}</td>
+                      <td class="py-2 px-3 text-amber-300">${e.faceRating ? '★'.repeat(e.faceRating) : '-'}</td>
+                      <td class="py-2 px-3 text-emerald-400">${e.protein || 0} g</td>
+                      <td class="py-2 px-3 text-amber-400">${e.kcal || 0} kcal</td>
+                      <td class="py-2 pl-3 text-slate-400">${escapeHtml(e.memo || '-')}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      } else {
+        panelHtml = `
+          <div class="bg-hub-card border border-hub-border rounded-2xl p-5 space-y-4">
+            <div>
+              <span class="px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 text-[10px] font-bold">3ヶ月戦略</span>
+              <h3 class="font-bold text-white text-base mt-1">4月1日に向けてのフェーズ別ロードマップ</h3>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div class="p-4 rounded-2xl bg-hub-sidebar border border-cyan-500/30 space-y-2">
+                <span class="px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 text-[10px] font-bold">Month 1（1月）</span>
+                <h4 class="font-bold text-white text-sm">習慣化＆むくみ撃退期</h4>
+                <div class="text-xs font-bold text-emerald-400">目安体重：65.0〜65.5kg</div>
+                <ul class="text-xs text-slate-300 space-y-1.5 list-disc pl-4">
+                  <li><b class="text-white">顔対策：</b>水2L＋カリウム＋低塩分で最初の2週間で輪郭を変える</li>
+                  <li><b class="text-white">筋トレ：</b>自重メイン（腕立て・ブルガリアン・懸垂系・腹筋）でフォーム定着</li>
+                  <li><b class="text-white">食事：</b>プロテイン2〜3杯＋開けるだけ食材でP140gを習慣化</li>
+                </ul>
+              </div>
+              <div class="p-4 rounded-2xl bg-hub-sidebar border border-purple-500/30 space-y-2">
+                <span class="px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 text-[10px] font-bold">Month 2（2月）</span>
+                <h4 class="font-bold text-white text-sm">筋肥大ブースト期</h4>
+                <div class="text-xs font-bold text-emerald-400">目安体重：63.5〜64.5kg</div>
+                <ul class="text-xs text-slate-300 space-y-1.5 list-disc pl-4">
+                  <li><b class="text-white">大学ジム活用：</b>1人でも安全なマシン（チェストプレス・ラットプル・レッグプレス）導入</li>
+                  <li><b class="text-white">見た目重視：</b>ダンベルサイドレイズで肩幅、ケーブルクランチで腹筋の溝を深く</li>
+                  <li><b class="text-white">有酸素：</b>ランニング30分 or 傾斜歩き30分（週2回）</li>
+                </ul>
+              </div>
+              <div class="p-4 rounded-2xl bg-hub-sidebar border border-emerald-500/30 space-y-2">
+                <span class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">Month 3（3月）</span>
+                <h4 class="font-bold text-white text-sm">絞り込み＆最終仕上げ期</h4>
+                <div class="text-xs font-bold text-emerald-400">4月1日目標：62.5〜64.0kg</div>
+                <ul class="text-xs text-slate-300 space-y-1.5 list-disc pl-4">
+                  <li><b class="text-white">カロリー微調整：</b>停滞したら夜のパックご飯を減らし1,850kcalへ（P140g厳守）</li>
+                  <li><b class="text-white">腹筋仕上げ：</b>ハンギングレッグレイズ＆アブローラーで下腹までくっきり</li>
+                  <li><b class="text-white">ラスト1週：</b>塩分控えめ・水2.5L・睡眠7.5hで4月1日にピークを合わせる</li>
+                </ul>
+              </div>
+            </div>
+            <div class="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-100">
+              <b>NG食品（3ヶ月だけ封印）：</b>菓子パン、スナック菓子、甘いジュース・カフェラテ、揚げ物弁当、深夜のカップ麺。
+            </div>
+          </div>
+
+          <div class="bg-hub-card border border-hub-border rounded-2xl p-5 space-y-3">
+            <h3 class="font-bold text-white text-base">データ連携（クラウド同期 & 旧アプリ取り込み）</h3>
+            <p class="text-xs text-slate-400 leading-relaxed">
+              ボディメイクの記録は LifeHub 本体に統合されており、既存の <b class="text-slate-200">GitHub Gist クラウド自動同期（PC ⇄ スマホ）</b> および JSON バックアップに自動で含まれます。以前の単体アプリ（APRIL 1 PROJECT）の JSON バックアップがある場合は以下から取り込めます。
+            </p>
+            <div class="flex flex-wrap gap-2">
+              <label class="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-xs cursor-pointer flex items-center gap-2">
+                <i class="fa-solid fa-file-import"></i> 旧 APRIL 1 PROJECT の JSON を取り込む
+                <input type="file" accept="application/json" onchange="importApril1Json(event)" class="hidden">
+              </label>
+              <button onclick="navigateTab('settings')" class="px-4 py-2 rounded-xl bg-hub-sidebar border border-hub-border hover:border-slate-500 text-slate-200 font-semibold text-xs">クラウド同期設定を確認</button>
+            </div>
+          </div>
+        `;
+      }
+
+      container.innerHTML = `
+        <div class="space-y-5">
+          <!-- ヒーローヘッダー -->
+          <div class="bg-gradient-to-br from-hub-card via-hub-sidebar to-slate-900 border border-cyan-500/30 rounded-2xl p-5 sm:p-6 shadow-xl space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+              <div>
+                <span class="px-2.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 text-[10px] font-bold tracking-wider">APRIL 1, 2027 GOAL</span>
+                <h2 class="text-xl sm:text-2xl font-extrabold text-white mt-1.5 flex items-center gap-2"><i class="fa-solid fa-bolt text-cyan-400"></i> APRIL 1 PROJECT</h2>
+                <p class="text-xs text-slate-300 mt-1">178cm / 66kg → 顔シュッと × 割れた腹筋 × 細マッチョ（スマホ同期対応）</p>
+              </div>
+              <div class="bg-slate-900/70 border border-hub-border rounded-2xl px-4 py-2.5 text-right shrink-0">
+                <div class="text-[11px] text-slate-400">4月1日まであと</div>
+                <div class="text-3xl font-black text-emerald-400 leading-tight">${daysLeft}<span class="text-xs text-white font-semibold ml-1">日</span></div>
+                <div class="text-[11px] text-amber-300 mt-0.5">🔥 連続記録: <strong>${streak}</strong>日</div>
+              </div>
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between text-xs text-slate-300">
+                <span>${phaseTitles[phase]}</span>
+                <span class="font-bold text-cyan-300">${journeyPct}%</span>
+              </div>
+              <div class="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
+                <div class="bg-gradient-to-r from-cyan-400 to-emerald-400 h-2 rounded-full transition-all" style="width:${journeyPct}%"></div>
+              </div>
+            </div>
+
+            <div class="pt-3 border-t border-hub-border/70 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div class="flex items-center gap-1.5">
+                <button onclick="shiftBmDate(-1)" class="px-2.5 py-1.5 rounded-lg bg-hub-sidebar border border-hub-border hover:border-slate-500 text-slate-200">◀</button>
+                <input type="date" value="${activeDate}" onchange="setBmDate(this.value)" class="px-2.5 py-1.5 bg-hub-sidebar border border-hub-border rounded-lg text-slate-100">
+                <button onclick="shiftBmDate(1)" class="px-2.5 py-1.5 rounded-lg bg-hub-sidebar border border-hub-border hover:border-slate-500 text-slate-200">▶</button>
+                <button onclick="setBmDate('${getTodayStr()}')" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-hub-border text-slate-200 font-semibold">今日</button>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="text-slate-400">フェーズ:</span>
+                <select onchange="setBmPhase(this.value)" class="px-2.5 py-1.5 bg-hub-sidebar border border-hub-border rounded-lg text-slate-100">
+                  <option value="1" ${phase === 1 ? 'selected' : ''}>Month 1（1月：自重基礎）</option>
+                  <option value="2" ${phase === 2 ? 'selected' : ''}>Month 2（2月：筋肥大）</option>
+                  <option value="3" ${phase === 3 ? 'selected' : ''}>Month 3（3月：絞り込み）</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4サブタブ -->
+          <div class="flex flex-wrap gap-2">
+            <button onclick="setBmSubTab('today')" class="${tabBtnCls(bmViewState.subTab === 'today')}">🔥 今日のミッション</button>
+            <button onclick="setBmSubTab('diet')" class="${tabBtnCls(bmViewState.subTab === 'diet')}">🍗 自炊ゼロ食事</button>
+            <button onclick="setBmSubTab('progress')" class="${tabBtnCls(bmViewState.subTab === 'progress')}">📈 体重・記録</button>
+            <button onclick="setBmSubTab('roadmap')" class="${tabBtnCls(bmViewState.subTab === 'roadmap')}">🗺️ ロードマップ</button>
+          </div>
+
+          ${panelHtml}
+        </div>
+      `;
+
+      if (bmViewState.subTab === 'today') updateBmTimerDisplay();
     }
 
     // ==========================================
@@ -5074,7 +6105,7 @@
       `;
     }
 
-    function openWorkoutAddModal(targetDate) {
+    function openWorkoutAddModal(targetDate, presetExercise = '') {
       const dateStr = targetDate || getTodayStr();
       const pastExercises = [...new Set(
         Object.values(appData.healthLogs || {})
@@ -5092,7 +6123,7 @@
             <div><label class="block text-slate-400 mb-1">部位</label><select id="w-part-input" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100"><option value="胸">胸</option><option value="背中">背中</option><option value="脚">脚</option><option value="肩">肩</option><option value="腕">腕</option><option value="腹筋">腹筋</option><option value="有酸素">有酸素</option></select></div>
             <div>
               <label class="block text-slate-400 mb-1">種目名</label>
-              <input type="text" id="w-exercise-input" list="w-exercise-suggestions" placeholder="例: ベンチプレス" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100">
+              <input type="text" id="w-exercise-input" list="w-exercise-suggestions" value="${escapeHtml(presetExercise || '')}" placeholder="例: ベンチプレス" class="w-full px-3 py-2 bg-hub-sidebar border border-hub-border rounded-xl text-slate-100">
               <datalist id="w-exercise-suggestions">${pastExercises.map(ex => `<option value="${escapeHtml(ex)}">`).join('')}</datalist>
             </div>
             <div class="grid grid-cols-3 gap-2">
@@ -5783,6 +6814,7 @@
             appData = { ...getEmptyData(), ...parsed };
             ensureFinanceSchema();
             ensureRpgSchema();
+            ensureBodyMakeupSchema();
             checkRpgMilestones(true);
             saveAppData(); alert('復元しました'); renderCurrentView();
           }
@@ -5846,6 +6878,12 @@
       } else if (quick === 'finance') {
         navigateTab('finance');
         openFinanceModal();
+      } else if (quick === 'bodymake') {
+        bmViewState.subTab = 'today';
+        navigateTab('bodymake');
+      } else if (quick === 'diet') {
+        bmViewState.subTab = 'diet';
+        navigateTab('bodymake');
       }
 
       if (isSyncConfigured()) {
